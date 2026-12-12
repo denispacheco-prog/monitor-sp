@@ -130,3 +130,7 @@ body.dark-theme .maplibregl-ctrl-attrib a { color: var(--text-muted); }
   .maplibregl-ctrl-top-right { top: auto; bottom: 140px; }
 }
 .mapa-resumo .r-sem { color: var(--st-neutro); }
+/* botão de localização: o ícone ativo/rastreando mantém o azul próprio */
+body.dark-theme .maplibregl-ctrl-group button.maplibregl-ctrl-geolocate-active .maplibregl-ctrl-icon,
+body.dark-theme .maplibregl-ctrl-group button.maplibregl-ctrl-geolocate-background .maplibregl-ctrl-icon { filter: none; }
+.maplibregl-user-location-accuracy-circle { background-color: color-mix(in srgb, var(--accent) 18%, transparent); }

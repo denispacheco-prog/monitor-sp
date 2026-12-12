@@ -344,6 +344,39 @@ window.MapaSP = (() => {
       ${s.nivel === 'sem' ? '<div class="pop-atual">Esta operadora não publica status aberto. <a href="https://www.diretodostrens.com.br/" target="_blank" rel="noopener">Direto dos Trens ↗</a></div>' : ''}`;
   }
 
+  // ---------------------------------------------------------- minha localização
+  function distanciaM([lon1, lat1], [lon2, lat2]) {
+    const r = Math.PI / 180, dLat = (lat2 - lat1) * r, dLon = (lon2 - lon1) * r;
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin(dLon / 2) ** 2;
+    return 12742000 * Math.asin(Math.sqrt(h));
+  }
+  function dentroDoAnel([x, y], anel) {
+    let dentro = false;
+    for (let i = 0, j = anel.length - 1; i < anel.length; j = i++) {
+      const [xi, yi] = anel[i], [xj, yj] = anel[j];
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) dentro = !dentro;
+    }
+    return dentro;
+  }
+  function abrirPopupLocal(ponto, precisao) {
+    const distrito = geo.distritos.features.find(f => f.geometry.coordinates.some(poli => dentroDoAnel(ponto, poli[0])));
+    const perto = geo.estacoes.features
+      .map(f => ({ f, d: distanciaM(ponto, f.geometry.coordinates) }))
+      .sort((a, b) => a.d - b.d).slice(0, 2);
+    const fmt = d => d < 1000 ? `${Math.round(d / 10) * 10} m` : `${(d / 1000).toFixed(1).replace('.', ',')} km`;
+    const pe = d => Math.max(1, Math.round(d * 1.3 / 80)); // ruas não são retas: +30%, a 80 m/min
+    const estacoes = perto.map(({ f, d }) => `<div style="flex-wrap:wrap">
+        <strong>${esc(f.properties.nome)}</strong> <span style="color:var(--text-muted)">${fmt(d)}${d < 5000 ? ` · ~${pe(d)} min a pé` : ''}</span>
+        <span style="flex-basis:100%;display:flex;gap:6px;align-items:center">${f.properties.linhas.split(',').map(n => {
+          const l = geo.linhas.features.find(x => x.properties.linha === n), st = statusDe(n);
+          return `${chip(n, l.properties.cor)}<span class="st-${st.nivel}" title="${esc(st.texto)}">${ST[st.nivel].icone}</span>`;
+        }).join('')}</span></div>`).join('');
+    abrirPopup(ponto, `<div class="pop-sub">Você está aqui${precisao ? ` · ±${Math.round(precisao)} m` : ''}</div>
+      <div class="pop-titulo">${distrito ? esc(distrito.properties.nome) : 'Fora do município de SP'}</div>
+      <div class="pop-sub" style="margin-top:8px">Estações mais próximas</div>
+      <div class="pop-linhas">${estacoes}</div>`);
+  }
+
   function abrirPopup(lngLat, html) {
     popup?.remove();
     popup = new maplibregl.Popup({ offset: 10, maxWidth: '300px' }).setLngLat(lngLat).setHTML(html).addTo(map);
@@ -474,6 +507,20 @@ window.MapaSP = (() => {
       cooperativeGestures: window.matchMedia('(hover: none)').matches,
     });
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
+    const gps = new maplibregl.GeolocateControl({
+      positionOptions: { enableHighAccuracy: true, timeout: 15000 },
+      trackUserLocation: true, showAccuracyCircle: true,
+      fitBoundsOptions: { maxZoom: 15.5 },
+    });
+    map.addControl(gps, 'top-right');
+    let avisarLocal = true;
+    gps.on('trackuserlocationstart', () => { avisarLocal = true; });
+    gps.on('geolocate', pos => {
+      if (!avisarLocal || !geo) return;
+      avisarLocal = false;
+      abrirPopupLocal([pos.coords.longitude, pos.coords.latitude], pos.coords.accuracy);
+    });
+    gps.on('error', () => showToast('Não foi possível obter sua localização'));
     map.on('style.load', () => { if (geo) montarCamadas(); });
     configurarInteracao();
     try {
