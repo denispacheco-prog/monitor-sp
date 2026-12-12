@@ -2,9 +2,10 @@
 
     python ferramentas/gerar-geo.py
 
-Saída em dados/: linhas.geojson (metrô, monotrilho e trens), estacoes.geojson
-e distritos.geojson (os 96 distritos do município). Só precisa rodar de novo
-quando uma linha ou estação nova abrir. Dados © colaboradores do OpenStreetMap (ODbL).
+Saída em dados/: linhas.geojson (metrô, monotrilho e trens), estacoes.geojson,
+distritos.geojson (os 96 distritos do município) e lugares.json (o dicionário
+de nomes que o mapa procura nas notícias). Só precisa rodar de novo quando uma
+linha ou estação nova abrir. Dados © colaboradores do OpenStreetMap (ODbL).
 """
 import json
 import re
@@ -216,6 +217,82 @@ def gerar_distritos(local=None):
     salvar("distritos.geojson", feats)
 
 
+# Nomes que também são palavras comuns, outras cidades ou rodovias: geram
+# alfinetes errados nas notícias. Ficam de fora do dicionário de lugares.
+AMBIGUOS = {
+    "Liberdade", "Saúde", "República", "Paraíso", "Socorro", "Limão", "Sé", "Luz",
+    "Belém", "José Bonifácio", "Santana", "Anhanguera", "Raposo Tavares",
+    "Campo Grande", "Centro", "Vila Nova", "Penha", "Lapa", "Glória", "Consolação",
+    "Bandeirantes", "Imigrantes", "Ipiranga", "Pari", "Carrão", "Morumbi - Claro",
+    "Jardim América", "Jardim Europa", "Vila Maria", "Cidade Jardim", "Campos Elísios",
+    "São Paulo", "Iguatemi", "Brasil",
+    "Tatuapé - Mooca", "Água Branca", "Barra Funda - Palmeiras",
+}
+# Apelidos que a imprensa usa -> nome no dicionário
+APELIDOS = {
+    "Cracolândia": "Bairro da Luz", "Minhocão": "Elevado Presidente João Goulart",
+    "Congonhas": "Aeroporto de Congonhas", "Ibirapuera": "Parque Ibirapuera",
+    "Faria Lima": "Avenida Brigadeiro Faria Lima", "Berrini": "Avenida Engenheiro Luís Carlos Berrini",
+    "Praça da Sé": "Praça da Sé", "Catedral da Sé": "Praça da Sé", "Estação da Luz": "Bairro da Luz",
+    "Avenida Paulista": "Avenida Paulista", "Rua 25 de Março": "Rua 25 de Março",
+    "Pacaembu": "Estádio do Pacaembu", "Interlagos": "Autódromo de Interlagos",
+}
+
+
+def gerar_lugares(local=None):
+    dados = overpass(r"""[out:json][timeout:180];
+area["boundary"="administrative"]["admin_level"="8"]["name"="São Paulo"]->.sp;
+(
+  node["place"~"^(suburb|quarter|neighbourhood)$"](area.sp);
+  nwr["leisure"="park"]["name"~"^Parque (Ibirapuera|do Ibirapuera|Villa-Lobos|da Água Branca|do Carmo|da Aclimação|Trianon|da Independência|do Povo|Ecológico do Tietê|Anhanguera|da Cantareira|Burle Marx|da Juventude)"](area.sp);
+  way["highway"]["name"~"^(Avenida Paulista|Avenida Brigadeiro Faria Lima|Avenida 23 de Maio|Avenida Ipiranga|Avenida São João|Rua Augusta|Rua 25 de Março|Rua Oscar Freire|Avenida Rebouças|Avenida Engenheiro Luís Carlos Berrini|Avenida Santo Amaro|Avenida Radial Leste|Elevado Presidente João Goulart)$"](area.sp);
+  nwr["name"~"^(Praça da Sé|Vale do Anhangabaú|Aeroporto de Congonhas|Mercado Municipal de São Paulo|Allianz Parque|Neo Química Arena|Estádio do Morumbi|Estádio do Pacaembu|Theatro Municipal|Ceagesp|Autódromo de Interlagos|Sambódromo do Anhembi|Museu do Ipiranga|Edifício Copan|Pátio do Colégio)$"](area.sp);
+);
+out center tags;""", local)
+    # prioridade quando o mesmo nome aparece em mais de uma fonte
+    prioridade = {"ponto": 0, "via": 1, "distrito": 2, "bairro": 3, "estacao": 4}
+    lugares, pontos_via = {}, {}
+
+    def por(nome, lon, lat, tipo):
+        nome = re.sub(r"\s+–.*$", "", nome.strip())  # "Parque do Carmo – Olavo..." -> "Parque do Carmo"
+        if len(nome) < 4 or nome in AMBIGUOS or nome.upper() == nome:
+            return
+        atual = lugares.get(nome)
+        if atual is None or prioridade[tipo] < prioridade[atual[3]]:
+            lugares[nome] = [nome, round(lon, 5), round(lat, 5), tipo]
+
+    with open(os.path.join(SAIDA, "distritos.geojson"), encoding="utf8") as f:
+        for d in json.load(f)["features"]:
+            por(d["properties"]["nome"], *d["properties"]["centro"], "distrito")
+    with open(os.path.join(SAIDA, "estacoes.geojson"), encoding="utf8") as f:
+        for e in json.load(f)["features"]:
+            por(e["properties"]["nome"], *e["geometry"]["coordinates"], "estacao")
+    for el in dados["elements"]:
+        t = el.get("tags", {})
+        nome = t.get("name")
+        if not nome:
+            continue
+        lon, lat = (el["lon"], el["lat"]) if "lon" in el else (el["center"]["lon"], el["center"]["lat"])
+        if t.get("place"):
+            por(nome, lon, lat, "bairro")
+        elif t.get("highway"):
+            pontos_via.setdefault(nome, []).append((lon, lat))
+        else:
+            por(nome, lon, lat, "ponto")
+    for nome, pts in pontos_via.items():  # um ponto por via: o trecho do meio
+        pts.sort()
+        por(nome, *pts[len(pts) // 2], "via")
+    for apelido, alvo in APELIDOS.items():
+        if alvo in lugares and apelido not in lugares:
+            _, lon, lat, tipo = lugares[alvo]
+            lugares[apelido] = [apelido, lon, lat, tipo]
+    lista = sorted(lugares.values(), key=lambda l: (-len(l[0]), l[0]))
+    caminho = os.path.join(SAIDA, "lugares.json")
+    with open(caminho, "w", encoding="utf8") as f:
+        json.dump(lista, f, ensure_ascii=False, separators=(",", ":"))
+    print(f"lugares.json: {len(lista)} nomes, {os.path.getsize(caminho) // 1024} KB")
+
+
 def salvar(nome, feats):
     os.makedirs(SAIDA, exist_ok=True)
     caminho = os.path.join(SAIDA, nome)
@@ -225,6 +302,8 @@ def salvar(nome, feats):
 
 
 if __name__ == "__main__":
-    # Opcional: JSONs do Overpass já baixados (linhas, distritos), para não consultar de novo
-    gerar_linhas(sys.argv[1] if len(sys.argv) > 1 else None)
-    gerar_distritos(sys.argv[2] if len(sys.argv) > 2 else None)
+    # Opcional: JSONs do Overpass já baixados (linhas, distritos, lugares), para não consultar de novo
+    arg = lambda i: sys.argv[i] if len(sys.argv) > i else None
+    gerar_linhas(arg(1))
+    gerar_distritos(arg(2))
+    gerar_lugares(arg(3))
