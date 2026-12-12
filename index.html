@@ -7,6 +7,10 @@
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><g fill='none' stroke='%23a99be0' stroke-width='7' stroke-linejoin='round' stroke-linecap='round'><path d='M12 52a38 34 0 0 1 76 0c-6.3-5-12.7-5-19 0-6.3-5-12.7-5-19 0-6.3-5-12.7-5-19 0-6.3-5-12.7-5-19 0z'/><path d='M50 18v-4'/><path d='M50 52v24a8 8 0 0 1-16 0'/></g></svg>">
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" href="icones/apple-touch-icon.png" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.css" />
+  <link rel="stylesheet" href="mapa.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
+  <script defer src="mapa.js"></script>
   <style>
     /* ============================================================
        TOKENS — Identidade Reader
@@ -144,18 +148,14 @@
     .bento-topo {
       display: grid;
       gap: var(--gap);
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 3fr);
-      grid-template-areas:
-        "clima  clima  radar"
-        "ar     semana radar";
+      grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+      grid-template-areas: "clima ar semana";
     }
     #col-clima  { grid-area: clima; }
     #col-ar     { grid-area: ar; }
     #col-semana { grid-area: semana; }
-    #col-radar  { grid-area: radar; min-height: 540px; }
-    .bento-topo:has(#col-radar.col-oculta) { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "clima ar semana"; }
-    .bento-topo:has(#col-clima.col-oculta) { grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); grid-template-areas: "ar radar"; }
-    .bento-topo:has(#col-ar.col-oculta)    { grid-template-areas: "clima clima radar" "semana semana radar"; }
+    .bento-topo:has(#col-clima.col-oculta) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "ar"; }
+    .bento-topo:has(#col-ar.col-oculta)    { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); grid-template-areas: "clima semana"; }
 
     .bento-feeds { display: grid; gap: var(--gap); grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
     .bento-feeds .card-body { max-height: 440px; }
@@ -279,11 +279,6 @@
     .aqi-poluente-valor { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
     .aqi-poluente-valor small { font-size: 9px; font-weight: 500; color: var(--text-muted); margin-left: 2px; }
 
-    /* ============================================================ RADAR */
-    #col-radar .card-body { overflow: hidden; display: flex; }
-    #radar-container { flex: 1; display: flex; }
-    #radar-container iframe { flex: 1; width: 100%; min-height: 100%; border: 0; display: block; }
-
     /* ============================================================ ACESSO RÁPIDO */
     .acesso-secoes { padding: 2px 14px 16px; display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
     .acesso-secao h3 { margin: 0 0 8px; font-size: 11px; font-weight: 700; color: var(--cat); letter-spacing: 0.04em; text-transform: uppercase; }
@@ -327,18 +322,13 @@
 
     /* ============================================================ TABLET */
     @media (max-width: 1100px) {
-      .bento-topo,
-      .bento-topo:has(#col-radar.col-oculta),
-      .bento-topo:has(#col-clima.col-oculta),
-      .bento-topo:has(#col-ar.col-oculta) {
+      .bento-topo {
         grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
         grid-template-areas:
-          "radar  radar"
           "clima  clima"
           "ar     semana";
       }
-      .bento-topo:has(#col-radar.col-oculta) { grid-template-areas: "clima clima" "ar semana"; }
-      #col-radar { min-height: 440px; }
+      .bento-topo:has(#col-ar.col-oculta) { grid-template-areas: "clima clima" "semana semana"; }
     }
 
     /* ============================================================
@@ -358,13 +348,11 @@
 
       /* flex em vez de grid: cards ocultos somem sem deixar lacunas */
       .bento-topo,
-      .bento-topo:has(#col-radar.col-oculta),
       .bento-topo:has(#col-clima.col-oculta),
       .bento-topo:has(#col-ar.col-oculta) { display: flex; flex-direction: column; }
       #col-clima  { order: 1; }
       #col-ar     { order: 2; }
       #col-semana { order: 3; }
-      #col-radar  { order: 4; min-height: 0; height: 55vh; }
 
       .bento-feeds { grid-template-columns: minmax(0, 1fr); }
       .bento-feeds .card-body { max-height: 60vh; }
@@ -397,9 +385,9 @@
 
   <div class="toggle-bar" id="toggle-bar">
     <label>Painéis:</label>
+    <button class="toggle-col-btn tipo-transporte ativo" data-col="col-mapa"      onclick="toggleColuna(this)">Mapa ao vivo</button>
     <button class="toggle-col-btn tipo-servicos ativo"   data-col="col-clima"     onclick="toggleColuna(this)">Clima</button>
     <button class="toggle-col-btn tipo-servicos ativo"   data-col="col-ar"        onclick="toggleColuna(this)">Qualidade do ar</button>
-    <button class="toggle-col-btn tipo-servicos ativo"   data-col="col-radar"     onclick="toggleColuna(this)">Radar</button>
     <button class="toggle-col-btn tipo-transporte ativo" data-col="col-trens"     onclick="toggleColuna(this)">Trens & Metrô</button>
     <button class="toggle-col-btn tipo-transporte ativo" data-col="col-sptrans"   onclick="toggleColuna(this)">SPTrans</button>
     <button class="toggle-col-btn tipo-favoritos"        data-col="col-favoritos" onclick="toggleColuna(this)">Favoritos</button>
@@ -407,6 +395,51 @@
   </div>
 
   <main class="bento">
+
+    <section class="bento-mapa">
+      <!-- MAPA AO VIVO (mapa.js) -->
+      <article class="card tipo-transporte" id="col-mapa" data-painel="col-mapa">
+        <div class="card-header">
+          <h2>São Paulo agora <span class="mapa-ao-vivo">ao vivo</span></h2>
+          <div class="card-acoes">
+            <a class="card-fonte" href="https://www.metro.sp.gov.br/" target="_blank" rel="noopener">Metrô · CPTM · RainViewer · OpenStreetMap</a>
+          </div>
+        </div>
+        <div class="card-body">
+          <div id="mapa" role="region" aria-label="Mapa de São Paulo com radar de chuva e linhas de metrô e trem"></div>
+
+          <div class="mapa-painel mapa-linhas" id="mapa-linhas">
+            <div class="mapa-linhas-topo" id="mapa-linhas-topo" title="Mostrar ou ocultar a lista">
+              <h3>Linhas agora</h3>
+              <span class="mapa-resumo" id="mapa-resumo"></span>
+            </div>
+            <div class="mapa-linhas-lista" id="mapa-linhas-lista"><div class="estado">Carregando...</div></div>
+            <div class="mapa-linhas-nota">Status oficial do Metrô (1–5, 15, 17) e da CPTM (10). As concessionárias das linhas 7–9 e 11–13 não publicam status aberto.</div>
+          </div>
+
+          <div class="mapa-painel mapa-camadas" role="group" aria-label="Camadas do mapa">
+            <button class="camada-btn" data-camada="radar">Radar de chuva</button>
+            <button class="camada-btn" data-camada="linhas">Metrô e trens</button>
+            <button class="camada-btn" data-camada="distritos">Distritos</button>
+            <button class="camada-btn" data-camada="predios">Prédios 3D</button>
+          </div>
+
+          <div class="mapa-painel mapa-radar" id="mapa-radar">
+            <button class="radar-play" id="radar-play" title="Pausar animação">❚❚</button>
+            <div class="radar-meio">
+              <input type="range" class="radar-slider" id="radar-slider" min="0" max="0" value="0" aria-label="Momento do radar">
+              <div class="radar-legenda"><span>fraca</span><span class="radar-escala"></span><span>forte</span></div>
+            </div>
+            <div class="radar-hora" id="radar-hora">--:--</div>
+          </div>
+
+          <div class="mapa-painel mapa-rodape">
+            <span class="mapa-fontes" id="mapa-fontes"></span>
+            <span class="mapa-coord" id="mapa-coord">LAT -23.5505 · LON -46.6333</span>
+          </div>
+        </div>
+      </article>
+    </section>
 
     <section class="bento-topo">
       <!-- CLIMA AGORA + PRÓXIMAS HORAS -->
@@ -437,15 +470,6 @@
       <article class="card tipo-servicos" id="col-semana" data-painel="col-clima">
         <div class="card-header"><h2>Próximos dias</h2></div>
         <div class="card-body" id="semana-container"><div class="estado">Carregando...</div></div>
-      </article>
-
-      <!-- RADAR DE CHUVA — WINDY -->
-      <article class="card tipo-servicos" id="col-radar" data-painel="col-radar">
-        <div class="card-header">
-          <h2>Radar de chuva <span class="col-status-icon" id="status-col-radar"></span></h2>
-          <a class="card-fonte" href="https://www.windy.com/-23.55/-46.63?rain,-23.55,-46.63,9" target="_blank" rel="noopener">Abrir no Windy ↗</a>
-        </div>
-        <div class="card-body" id="radar-container"></div>
       </article>
     </section>
 
@@ -514,6 +538,7 @@
       'col-clima':       'Clima',
       'col-ar':          'Qualidade do Ar',
       'col-radar':       'Radar de Chuva',
+      'col-mapa':        'Mapa ao vivo',
       'col-diario':      'Diário do Transporte',
       'col-assembleia':  'Assembleia Legislativa SP',
       'col-camara':      'Câmara Municipal SP',
@@ -522,7 +547,7 @@
 
     const COLUNAS = [
       { container: "favoritos-container", colId: "col-favoritos", local: true,  fn: renderizarFavoritos },
-      { container: "radar-container",     colId: "col-radar",     local: true,  fn: carregarRadar },
+      { container: "mapa",                colId: "col-mapa",      local: true,  fn: () => window.MapaSP?.iniciar() },
       { container: "acesso-container",    colId: "col-acesso",    local: true,  fn: carregarAcessoRapido },
       { container: "clima-container",     colId: "col-clima",     local: false, fn: () => carregarClima() },
       { container: "ar-container",        colId: "col-ar",        local: false, fn: () => carregarQualidadeAr() },
@@ -1173,17 +1198,6 @@
     }
 
     // ==============================
-    // RADAR DE CHUVA — WINDY
-    // ==============================
-    function carregarRadar() {
-      const container = document.getElementById("radar-container");
-      if (container.querySelector('iframe')) return;
-      container.innerHTML = `<iframe
-        src="https://embed.windy.com/embed2.html?lat=-23.55&lon=-46.63&zoom=9&level=surface&overlay=rain&product=ecmwf&menu=&message=&marker=&calendar=now&pressure=&type=map&location=coordinates&detail=&metricWind=km%2Fh&metricTemp=%C2%B0C&radarRange=-1"
-        loading="lazy" title="Radar de Chuva — Windy"></iframe>`;
-    }
-
-    // ==============================
     // ACESSO RÁPIDO
     // ==============================
     function carregarAcessoRapido() {
@@ -1204,6 +1218,7 @@
       atualizarStatusGlobal('carregando');
       // Painéis ocultados pelo usuário não são buscados — economiza chamadas ao proxy (cota diária do Apps Script)
       const promises = COLUNAS.filter(c => !c.local && !document.getElementById(c.colId)?.classList.contains('col-oculta')).map(c => wrapCarregar(c.colId, c.fn)());
+      if (!document.getElementById('col-mapa')?.classList.contains('col-oculta')) window.MapaSP?.atualizar();
       await Promise.allSettled(promises);
       ultimaAtualizacao = new Date();
       proximoRefresh = Date.now() + TEMPO_REFRESH;
@@ -1248,8 +1263,6 @@
         const raw = localStorage.getItem('monitor-sp-colunas');
         if (!raw) return;
         const estado = JSON.parse(raw);
-        // o radar se chamava col-tv no layout de colunas
-        if (estado['col-radar'] === undefined && estado['col-tv'] !== undefined) estado['col-radar'] = estado['col-tv'];
         document.querySelectorAll('.toggle-col-btn[data-col]').forEach(btn => {
           const colId = btn.dataset.col;
           if (typeof estado[colId] === 'boolean') aplicarVisibilidade(colId, estado[colId]);
@@ -1269,6 +1282,7 @@
         const isDark = document.body.classList.toggle('dark-theme');
         btn.textContent = isDark ? 'Claro' : 'Escuro';
         try { localStorage.setItem('monitor-sp-tema', isDark ? 'dark' : 'light'); } catch(e) {}
+        window.MapaSP?.tema();
       });
     }
 
