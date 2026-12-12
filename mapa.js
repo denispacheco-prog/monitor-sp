@@ -273,6 +273,17 @@ window.MapaSP = (() => {
       paint: { 'line-color': ['get', 'cor'], 'line-width': ['interpolate', ['linear'], ['zoom'],
         9, ['case', ['boolean', ['feature-state', 'foco'], false], 4.5, 2.6],
         15, ['case', ['boolean', ['feature-state', 'foco'], false], 10, 6]] } });
+    // Movimento: pulsos de luz correm pelas linhas em operação normal; nas com atenção,
+    // devagar. Paralisada, encerrada ou sem dados: parada. (É um sinal de "operando",
+    // não a posição real dos trens.)
+    const fluxo = id => map.addLayer({ id, type: 'line', source: 'linhas', filter: ['in', ['get', 'linha'], ['literal', []]],
+      layout: { visibility: visL, 'line-cap': 'butt', 'line-join': 'round' },
+      paint: { 'line-color': escuro() ? 'rgba(255,255,255,0.85)' : 'rgba(255,255,255,0.95)', 'line-width': largura(1.4, 3), 'line-dasharray': TRACOS[0] } });
+    fluxo('linhas-fluxo');
+    fluxo('linhas-fluxo-lento');
+
+    // selo "!" no meio das linhas com problema (por cima das estações)
+    map.addSource('linhas-avisos', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
 
     // estações
     map.addSource('estacoes', { type: 'geojson', data: geo.estacoes });
@@ -287,6 +298,15 @@ window.MapaSP = (() => {
         visibility: visL, 'text-field': ['get', 'nome'], 'text-font': ['Noto Sans Regular'], 'text-size': 11,
         'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-max-width': 9, 'text-optional': true },
       paint: { 'text-color': texto, 'text-halo-color': fundo, 'text-halo-width': 1.5 } });
+
+    map.addLayer({ id: 'linhas-aviso-pulso', type: 'circle', source: 'linhas-avisos', layout: { visibility: visL },
+      paint: { 'circle-radius': 10, 'circle-color': 'transparent', 'circle-stroke-color': ['get', 'cor'], 'circle-stroke-width': 2, 'circle-stroke-opacity': 0 } });
+    map.addLayer({ id: 'linhas-aviso', type: 'circle', source: 'linhas-avisos', layout: { visibility: visL },
+      paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, 8, 14, 11], 'circle-color': ['get', 'cor'], 'circle-stroke-color': fundo, 'circle-stroke-width': 2 } });
+    map.addLayer({ id: 'linhas-aviso-num', type: 'symbol', source: 'linhas-avisos', layout: {
+        visibility: visL, 'text-field': ['get', 'linha'], 'text-font': ['Noto Sans Regular'], 'text-size': ['interpolate', ['linear'], ['zoom'], 9, 10, 14, 12],
+        'text-allow-overlap': true, 'text-ignore-placement': true },
+      paint: { 'text-color': escuro() ? '#151b23' : '#ffffff' } });
 
     // notícias com lugar
     const visN = camadas.noticias ? 'visible' : 'none';
@@ -362,7 +382,39 @@ window.MapaSP = (() => {
     corPorLinha.push(css('--st-atencao'));
     map.setPaintProperty('linhas-alerta', 'line-color', alertas.length ? corPorLinha : css('--st-atencao'));
     haAlertas = alertas.length > 0;
+
+    const nivel = n => statusDe(n).nivel;
+    const todas = geo.linhas.features.map(f => f.properties.linha);
+    linhasNormais = todas.filter(n => nivel(n) === 'normal');
+    linhasLentas = todas.filter(n => nivel(n) === 'atencao');
+    map.setFilter('linhas-fluxo', ['in', ['get', 'linha'], ['literal', linhasNormais]]);
+    map.setFilter('linhas-fluxo-lento', ['in', ['get', 'linha'], ['literal', linhasLentas]]);
+    // encerrada (de madrugada) e sem dados ficam mais apagadas
+    const apagadas = todas.filter(n => ['encerrada', 'sem'].includes(nivel(n)));
+    map.setPaintProperty('linhas-traco', 'line-opacity', ['case', ['in', ['get', 'linha'], ['literal', apagadas]], 0.55, 1]);
+    map.setPaintProperty('linhas-brilho', 'line-opacity', ['case', ['in', ['get', 'linha'], ['literal', apagadas]], 0.08, escuro() ? 0.45 : 0.22]);
+    map.getSource('linhas-avisos')?.setData({ type: 'FeatureCollection', features: alertas.map(([n, s]) => ({
+      type: 'Feature', geometry: { type: 'Point', coordinates: meioDaLinha(n) },
+      properties: { linha: n, cor: css(s.nivel === 'grave' ? '--st-grave' : '--st-atencao') } })) });
   }
+
+  // ponto do meio do trecho mais longo da linha, para o selo de aviso
+  function meioDaLinha(num) {
+    const f = geo.linhas.features.find(x => x.properties.linha === num);
+    const partes = f.geometry.coordinates;
+    const maior = partes.reduce((a, b) => (b.length > a.length ? b : a), partes[0]);
+    return maior[Math.floor(maior.length / 2)];
+  }
+
+  // Passos do traço que "anda": um pulso de luz (D) e um vão (V), deslocados meio
+  // passo de cada vez (a técnica do exemplo de linha animada do MapLibre, com vão maior)
+  const TRACOS = (() => {
+    const D = 2.5, V = 9, passos = [];
+    for (let s = 0; s < D + V; s += 0.5)
+      passos.push(s <= V ? [0, s, D, V - s] : [s - V, V, D - (s - V), 0]);
+    return passos;
+  })();
+  let linhasNormais = [], linhasLentas = [], passoRapido = -1, passoLento = -1;
 
   // Um laço só para tudo que se mexe: halo das linhas com alerta, anel das
   // notícias recentes e a posição estimada dos aviões entre uma leitura e outra.
@@ -379,6 +431,16 @@ window.MapaSP = (() => {
       map.setPaintProperty('noticias-pulso', 'circle-stroke-opacity', 0.7 * (1 - f));
     }
     if (camadas.avioes && avioes.size && map.getSource('avioes')) desenharAvioes();
+    if (camadas.linhas && map.getLayer('linhas-fluxo')) {
+      const r = Math.floor(t / 55) % TRACOS.length, l = Math.floor(t / 220) % TRACOS.length;
+      if (linhasNormais.length && r !== passoRapido) { passoRapido = r; map.setPaintProperty('linhas-fluxo', 'line-dasharray', TRACOS[r]); }
+      if (linhasLentas.length && l !== passoLento) { passoLento = l; map.setPaintProperty('linhas-fluxo-lento', 'line-dasharray', TRACOS[l]); }
+      if (haAlertas && map.getLayer('linhas-aviso-pulso')) {
+        const f = (t % 1800) / 1800;
+        map.setPaintProperty('linhas-aviso-pulso', 'circle-radius', 10 + f * 14);
+        map.setPaintProperty('linhas-aviso-pulso', 'circle-stroke-opacity', 0.8 * (1 - f));
+      }
+    }
   }
 
   function aplicarCamadas(mudou) {
@@ -386,7 +448,7 @@ window.MapaSP = (() => {
       radar: () => quadros.map((_, i) => `radar-${i}`),
       avioes: () => ['avioes', 'avioes-rastro', 'helis-rastro'],
       noticias: () => ['noticias', 'noticias-pulso', 'noticias-num'],
-      linhas: () => ['linhas-brilho', 'linhas-alerta', 'linhas-traco', 'estacoes', 'estacoes-rotulo'],
+      linhas: () => ['linhas-brilho', 'linhas-alerta', 'linhas-traco', 'linhas-fluxo', 'linhas-fluxo-lento', 'estacoes', 'estacoes-rotulo', 'linhas-aviso', 'linhas-aviso-pulso', 'linhas-aviso-num'],
       distritos: () => ['distritos-fill', 'distritos-linha', 'distritos-rotulo'],
       predios: () => ['predios-3d'],
     };
@@ -505,7 +567,7 @@ window.MapaSP = (() => {
       if (hoverDistrito != null && map.getSource('distritos')) map.setFeatureState({ source: 'distritos', id: hoverDistrito }, { hover: false });
       hoverDistrito = null;
     });
-    ['linhas-traco', 'estacoes', 'avioes', 'noticias'].forEach(l => {
+    ['linhas-traco', 'estacoes', 'avioes', 'noticias', 'linhas-aviso'].forEach(l => {
       map.on('mouseenter', l, () => { map.getCanvas().style.cursor = 'pointer'; });
       map.on('mouseleave', l, () => { map.getCanvas().style.cursor = ''; });
     });
@@ -517,12 +579,14 @@ window.MapaSP = (() => {
     // um clique: avião > notícia > estação > linha > distrito
     map.on('click', e => {
       const caixa = [[e.point.x - 8, e.point.y - 8], [e.point.x + 8, e.point.y + 8]];
-      const camadasClicaveis = ['avioes', 'noticias', 'estacoes', 'linhas-traco', 'distritos-fill'].filter(l => map.getLayer(l) && map.getLayoutProperty(l, 'visibility') !== 'none');
+      const camadasClicaveis = ['avioes', 'linhas-aviso', 'noticias', 'estacoes', 'linhas-traco', 'distritos-fill'].filter(l => map.getLayer(l) && map.getLayoutProperty(l, 'visibility') !== 'none');
       const fs = map.queryRenderedFeatures(caixa, { layers: camadasClicaveis });
       const avi = fs.find(f => f.layer.id === 'avioes');
       const noti = fs.find(f => f.layer.id === 'noticias');
       const est = fs.find(f => f.layer.id === 'estacoes');
       if (avi) return abrirPopupAviao(avi.properties.hex);
+      const aviso = fs.find(f => f.layer.id === 'linhas-aviso');
+      if (aviso) return abrirPopupLinha(aviso.properties.linha, aviso.geometry.coordinates);
       if (noti) return abrirPopupNoticias(noti.properties.lugar);
       const lin = fs.find(f => f.layer.id === 'linhas-traco');
       const dis = fs.find(f => f.layer.id === 'distritos-fill');
