@@ -9,7 +9,9 @@
 window.OnibusSP = (() => {
   const PONTE = 'https://script.google.com/macros/s/AKfycbwjnldb3iIMCURVx3Ntcduat6ZVfkJvPiNahIfFovYM5GSYDHSaBC1R73XQ1_4pr9d8/exec';
   const CHAVE = 'monitor-sp-onibus', CHAVE_CODIGOS = 'monitor-sp-onibus-codigos';
-  const RITMO = 30000, RITMO_OCIOSO = 120000, OCIOSO_APOS = 600000; // devagar quando ninguém mexe há 10 min
+  // De quanto em quanto tempo consultar, em ms. O Apps Script gratuito aceita 20 mil buscas
+  // por dia: o ponto do período vem primeiro, e tudo fica 3x mais lento após 10 min sem uso.
+  const RITMO = { pontoDoPeriodo: 40000, outroPonto: 180000, posicoes: 120000 }, OCIOSO_APOS = 600000;
   const CORES = ['#d6409f', '#5f8f00', '#b86414', '#5b6ee1', '#0d8f8f', '#a8524a'];
   const CAMADAS = ['onibus-rotas', 'onibus-pontos', 'onibus-pontos-rotulo', 'onibus', 'onibus-icone', 'onibus-rotulo'];
   const DIAS = ['segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado', 'domingo'];
@@ -19,7 +21,7 @@ window.OnibusSP = (() => {
   let cfg = { pontos: [] };          // [{ cp, nome, end, pos, per, linhas: [[linha, sentido]] }]
   let chegadas = new Map();          // "cp|linha" -> [{ hora, min, prefixo, acessivel, destino }]
   let veiculos = new Map();          // prefixo -> { linha, destino, de, para, t0, visto, acessivel }
-  let fonte = null, erro = '', ultimoUso = Date.now(), ultimaBusca = 0, buscando = false;
+  let fonte = null, erro = '', ultimoUso = Date.now(), ultimas = {}, buscando = false;
   let editando = false, escolha = null; // escolha: { etapa: 'linha' | 'ponto', linha, dados, filtro }
   let indice = null;
 
@@ -78,17 +80,24 @@ window.OnibusSP = (() => {
     return Math.max(0, d);
   }
 
-  async function buscarPrevisoes() {
-    const novas = new Map();
-    await Promise.all(cfg.pontos.flatMap(p => p.linhas.map(async ([linha, sl]) => {
-      const lista = [];
-      for (const d of await Promise.all((await codigosDoSentido(linha, sl)).map(cl => consultar('Previsao', { codigoParada: p.cp, codigoLinha: cl }))))
-        for (const l of d.p?.l || [])
-          for (const v of l.vs || [])
-            if (!lista.some(x => x.prefixo === String(v.p))) lista.push({ hora: v.t, prefixo: String(v.p), acessivel: v.a, destino: l.sl === 1 ? l.lt0 : l.lt1 });
-      novas.set(`${p.cp}|${linha}`, lista.sort((a, b) => minutosAte(a.hora) - minutosAte(b.hora)));
-    })));
-    chegadas = novas;
+  async function buscarPrevisoes(p) {
+    await Promise.all(p.linhas.map(async ([linha, sl]) => {
+      const lista = [], d = await dadosDe(linha), agora = Date.now();
+      for (const r of await Promise.all((await codigosDoSentido(linha, sl)).map(cl => consultar('Previsao', { codigoParada: p.cp, codigoLinha: cl }))))
+        for (const l of r.p?.l || [])
+          for (const v of l.vs || []) {
+            const prefixo = String(v.p);
+            if (lista.some(x => x.prefixo === prefixo)) continue;
+            lista.push({ hora: v.t, prefixo, acessivel: v.a, destino: l.sl === 1 ? l.lt0 : l.lt1 });
+            // a previsão já traz a posição de quem está vindo
+            if (v.px) anotarVeiculo(prefixo, linha, d.s.length > 1 ? d.s.find(s => s.sl === sl)?.dest || '' : d.nome, v, agora);
+          }
+      chegadas.set(`${p.cp}|${linha}`, lista.sort((a, b) => minutosAte(a.hora) - minutosAte(b.hora)));
+    }));
+  }
+  function anotarVeiculo(prefixo, linha, destino, v, agora) {
+    const antes = veiculos.get(prefixo);
+    veiculos.set(prefixo, { linha, destino, acessivel: v.a, visto: new Date(v.ta).getTime(), de: antes ? posicaoAgora(antes, agora) : [v.px, v.py], para: [v.px, v.py], t0: agora });
   }
 
   async function buscarPosicoes() {
@@ -98,11 +107,9 @@ window.OnibusSP = (() => {
       await Promise.all(Object.entries(c).map(async ([sl, cl]) => {
         const destino = d.s.length > 1 ? d.s.find(s => s.sl === +sl)?.dest || '' : d.nome;
         for (const v of (await consultar('Posicao/Linha', { codigoLinha: cl })).vs || []) {
-          const visto = new Date(v.ta).getTime();
-          if (agora - visto > 600000) continue; // sinal de mais de 10 min atrás
-          const prefixo = String(v.p), antes = veiculos.get(prefixo);
-          vistos.add(prefixo);
-          veiculos.set(prefixo, { linha, destino, acessivel: v.a, visto, de: antes ? posicaoAgora(antes, agora) : [v.px, v.py], para: [v.px, v.py], t0: agora });
+          if (agora - new Date(v.ta) > 600000) continue; // sinal de mais de 10 min atrás
+          vistos.add(String(v.p));
+          anotarVeiculo(String(v.p), linha, destino, v, agora);
         }
       }));
     }));
@@ -111,13 +118,20 @@ window.OnibusSP = (() => {
 
   async function atualizar(forcar) {
     if (!ctx || buscando || document.hidden || !ctx.visivel() || !cfg.pontos.length) return;
-    const ritmo = Date.now() - ultimoUso > OCIOSO_APOS ? RITMO_OCIOSO : RITMO;
-    if (!forcar && Date.now() - ultimaBusca < ritmo - 500) return;
-    buscando = true; ultimaBusca = Date.now();
-    const r = await Promise.allSettled([buscarPrevisoes(), ctx.ligada() ? buscarPosicoes() : null]);
-    const falhas = r.filter(x => x.status === 'rejected');
-    erro = r[0].status === 'rejected' ? r[0].reason.message : '';
-    if (falhas.length < 2 && !erro) fonte = new Date(); else fonte = fonte || false;
+    const fator = Date.now() - ultimoUso > OCIOSO_APOS ? 3 : 1;
+    const vence = (id, ritmo) => {
+      if (!forcar && Date.now() - (ultimas[id] || 0) < ritmo * fator) return false;
+      ultimas[id] = Date.now();
+      return true;
+    };
+    const pontos = cfg.pontos.filter(p => vence(p.cp, p.per === periodoAgora() || !p.per ? RITMO.pontoDoPeriodo : RITMO.outroPonto));
+    const tarefas = pontos.map(buscarPrevisoes);
+    if (ctx.ligada() && vence('posicoes', RITMO.posicoes)) tarefas.push(buscarPosicoes());
+    if (!tarefas.length) return;
+    buscando = true;
+    const falha = (await Promise.allSettled(tarefas)).find(x => x.status === 'rejected');
+    erro = falha ? falha.reason.message : '';
+    fonte = falha ? fonte || false : new Date();
     buscando = false;
     if (!escolha) renderizar();
     desenhar(Date.now());
@@ -143,7 +157,7 @@ window.OnibusSP = (() => {
     return '';
   }
 
-  // "Cultura Japonesa · Av. Prof. Lineu Prestes, 159", sem repetir quando o nome já é o endereço
+  // "Nome da parada · Rua Tal, 100", sem repetir quando o nome já é o endereço
   const enderecoDe = ref => ref.split(/\s*Ref\.:/)[0].trim();
   const nomeDe = p => p.end ? `${p.nome} · ${p.end}` : p.nome;
   // na linha circular, só a API sabe para que lado o ônibus está indo

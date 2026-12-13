@@ -37,7 +37,6 @@
       --cat-transporte: #c1440e;
       --cat-servicos:   #78854a;
       --cat-infra:      #8a6220;
-      --cat-favoritos:  #c98a2c;
       --chuva:          #4a7fb5;
       /* seções do acesso rápido */
       --sec-ameixa:     #87557f;
@@ -65,7 +64,6 @@
       --cat-transporte: #e8825a;
       --cat-servicos:   #a3ac6e;
       --cat-infra:      #d1a355;
-      --cat-favoritos:  #dba955;
       --chuva:          #7fb0e0;
       --sec-ameixa:     #c597bd;
       --sec-ocre:       #d9ad4f;
@@ -142,7 +140,6 @@
     .toggle-col-btn.ativo.tipo-transporte { background: color-mix(in srgb, var(--cat-transporte) 16%, transparent); color: var(--cat-transporte); }
     .toggle-col-btn.ativo.tipo-servicos   { background: color-mix(in srgb, var(--cat-servicos) 16%, transparent); color: var(--cat-servicos); }
     .toggle-col-btn.ativo.tipo-infra      { background: color-mix(in srgb, var(--cat-infra) 16%, transparent); color: var(--cat-infra); }
-    .toggle-col-btn.ativo.tipo-favoritos  { background: color-mix(in srgb, var(--cat-favoritos) 16%, transparent); color: var(--cat-favoritos); }
 
     /* ============================================================ BENTO */
     .bento { padding: var(--gap) var(--gutter) 32px; display: flex; flex-direction: column; gap: var(--gap); max-width: 1600px; margin: 0 auto; }
@@ -183,7 +180,6 @@
     .card.tipo-transporte { --cat: var(--cat-transporte); }
     .card.tipo-servicos   { --cat: var(--cat-servicos); }
     .card.tipo-infra      { --cat: var(--cat-infra); }
-    .card.tipo-favoritos  { --cat: var(--cat-favoritos); }
     .card-acoes { display: flex; align-items: center; gap: 4px; }
     .card-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: var(--border-color) transparent; }
     .card-fonte { font-size: 10px; color: var(--text-muted); text-decoration: none; }
@@ -214,12 +210,7 @@
     .item-lido { opacity: 0.6; }
     .item-lido > a { font-weight: 500 !important; }
 
-    .btn-star { position: absolute; top: 8px; right: 8px; background: none; border: none; color: var(--text-muted); font-size: 15px; cursor: pointer; padding: 1px 3px; border-radius: 3px; line-height: 1; opacity: 0; transition: opacity 0.15s, color 0.15s; }
-    .item:hover .btn-star { opacity: 0.5; }
-    .btn-star:hover { opacity: 1 !important; color: #f59e0b !important; }
-    .btn-star.ativo  { opacity: 1 !important; color: #f59e0b !important; }
 
-    .fav-fonte-tag { display: inline-block; font-size: 9px; background: var(--bg-count); color: var(--text-count); padding: 1px 6px; border-radius: 3px; margin-top: 3px; font-weight: 600; letter-spacing: 0.03em; }
 
     .badge-novo { display: inline-block; background: #22c55e; color: #fff; font-size: 9px; font-weight: 700; padding: 1px 5px; border-radius: 10px; margin-left: 5px; }
     .badge-nao-lido { display: inline-block; background: var(--accent); color: #fff; font-size: 9px; font-weight: 700; padding: 1px 6px; border-radius: 10px; }
@@ -317,7 +308,6 @@
        em qualquer dispositivo sem mouse (celular, tablet)
     ============================================================ */
     @media (hover: none) {
-      .btn-star,
       .btn-col-refresh,
       .btn-marcar-lidos { opacity: 0.55; }
     }
@@ -392,7 +382,6 @@
     <button class="toggle-col-btn tipo-servicos ativo"   data-col="col-ar"        onclick="toggleColuna(this)">Qualidade do ar</button>
     <button class="toggle-col-btn tipo-transporte ativo" data-col="col-trens"     onclick="toggleColuna(this)">Trens & Metrô</button>
     <button class="toggle-col-btn tipo-transporte ativo" data-col="col-sptrans"   onclick="toggleColuna(this)">SPTrans</button>
-    <button class="toggle-col-btn tipo-favoritos"        data-col="col-favoritos" onclick="toggleColuna(this)">Favoritos</button>
     <button class="toggle-col-btn tipo-infra ativo"      data-col="col-acesso"    onclick="toggleColuna(this)">Acesso rápido</button>
   </div>
 
@@ -520,16 +509,6 @@
         <div class="card-body" id="sptrans-container"><div class="estado">Carregando...</div></div>
       </article>
 
-      <!-- FAVORITOS — oculto por padrão -->
-      <article class="card tipo-favoritos col-oculta" id="col-favoritos" data-painel="col-favoritos">
-        <div class="card-header">
-          <h2>Favoritos</h2>
-          <div class="card-acoes">
-            <span class="coluna-count" id="count-favoritos">—</span>
-          </div>
-        </div>
-        <div class="card-body" id="favoritos-container"></div>
-      </article>
     </section>
 
     <!-- ACESSO RÁPIDO -->
@@ -548,23 +527,16 @@
     // ==============================
     const PROXY = "https://script.google.com/macros/s/AKfycbyV2j9g8KfbdoUKz5O16n6G7EWsoluJ1H3oFwnngugt_MQ_03Wfa52wV-EnEpUzIzqp/exec";
 
-    // Nomes de colunas antigas ficam aqui para rotular favoritos salvos antes da migração para o Reader
     const NOME_COL = {
-      'col-favoritos':   'Favoritos',
       'col-trens':       'Trens & Metrô',
       'col-sptrans':     'SPTrans — Ônibus',
       'col-clima':       'Clima',
       'col-ar':          'Qualidade do Ar',
       'col-radar':       'Radar de Chuva',
       'col-mapa':        'Mapa ao vivo',
-      'col-diario':      'Diário do Transporte',
-      'col-assembleia':  'Assembleia Legislativa SP',
-      'col-camara':      'Câmara Municipal SP',
-      'col-g1':          'G1 São Paulo',
     };
 
     const COLUNAS = [
-      { container: "favoritos-container", colId: "col-favoritos", local: true,  fn: renderizarFavoritos },
       { container: "mapa",                colId: "col-mapa",      local: true,  fn: () => window.MapaSP?.iniciar() },
       { container: "acesso-container",    colId: "col-acesso",    local: true,  fn: carregarAcessoRapido },
       { container: "clima-container",     colId: "col-clima",     local: false, fn: () => carregarClima() },
@@ -614,7 +586,6 @@
     // ESTADO GLOBAL
     // ==============================
     let lidosSet        = new Set();
-    let favoritosArr    = [];
     let primeiroLoad    = true;
     let itemsConhecidos = {};
 
@@ -633,11 +604,9 @@
     // ==============================
     // CRIAR ITEM DOM
     // ==============================
-    function criarItem({ titulo, link, isodate, imgUrl, colId, extraHtml = '', sourceColId }) {
+    function criarItem({ titulo, link, isodate, imgUrl, colId, extraHtml = '' }) {
       const key   = (link || titulo || '').trim();
       const lido  = lidosSet.has(key);
-      const fav   = estaFavorito(key);
-      const realCol = sourceColId || colId;
 
       const div = document.createElement('div');
       div.className = 'item' + (lido ? ' item-lido' : '');
@@ -670,17 +639,6 @@
         tmp.innerHTML = extraHtml;
         while (tmp.firstChild) div.appendChild(tmp.firstChild);
       }
-
-      const star = document.createElement('button');
-      star.className = 'btn-star' + (fav ? ' ativo' : '');
-      star.dataset.favKey = key;
-      star.title = fav ? 'Remover dos favoritos' : 'Salvar nos favoritos';
-      star.textContent = '★';
-      star.addEventListener('click', e => {
-        e.preventDefault(); e.stopPropagation();
-        toggleFavorito(key, star, div, { titulo, link, isodate, imgUrl, colId: realCol, extraHtml });
-      });
-      div.appendChild(star);
 
       return div;
     }
@@ -719,53 +677,6 @@
       const naoLidos = [...items].filter(el => !lidosSet.has(el.dataset.key)).length;
       badge.textContent = naoLidos;
       badge.style.display = naoLidos > 0 ? 'inline-block' : 'none';
-    }
-
-    // ==============================
-    // FAVORITOS
-    // ==============================
-    function inicializarFavoritos() {
-      try { const r = localStorage.getItem('monitor-sp-favoritos'); favoritosArr = r ? JSON.parse(r) : []; } catch(e) { favoritosArr = []; }
-    }
-    function estaFavorito(key) { return favoritosArr.some(f => (f.link || f.titulo || '').trim() === key); }
-    function salvarFavoritos() { try { localStorage.setItem('monitor-sp-favoritos', JSON.stringify(favoritosArr)); } catch(e) {} }
-    function toggleFavorito(key, starBtn, itemEl, itemData) {
-      if (estaFavorito(key)) {
-        favoritosArr = favoritosArr.filter(f => (f.link || f.titulo || '').trim() !== key);
-        salvarFavoritos();
-        document.querySelectorAll('.btn-star').forEach(btn => {
-          if (btn.dataset.favKey === key) { btn.classList.remove('ativo'); btn.title = 'Salvar nos favoritos'; }
-        });
-        renderizarFavoritos(); showToast('Removido dos favoritos');
-      } else {
-        favoritosArr.push({ ...itemData, savedAt: new Date().toISOString() });
-        salvarFavoritos();
-        document.querySelectorAll('.btn-star').forEach(btn => {
-          if (btn.dataset.favKey === key) { btn.classList.add('ativo'); btn.title = 'Remover dos favoritos'; }
-        });
-        renderizarFavoritos(); showToast('Salvo nos favoritos ★');
-      }
-    }
-    function renderizarFavoritos() {
-      const container = document.getElementById('favoritos-container');
-      if (!container) return;
-      container.innerHTML = '';
-      if (favoritosArr.length === 0) {
-        container.innerHTML = '<div class="estado">Nenhum favorito ainda.<br><small style="opacity:0.6">Clique em ★ em qualquer item.</small></div>';
-        document.getElementById('count-favoritos').textContent = '—';
-        return;
-      }
-      [...favoritosArr].reverse().forEach(saved => {
-        const div = criarItem({ ...saved, colId: 'col-favoritos', sourceColId: saved.colId });
-        if (saved.colId && NOME_COL[saved.colId]) {
-          const tag = document.createElement('div');
-          tag.className = 'fav-fonte-tag';
-          tag.textContent = NOME_COL[saved.colId];
-          div.appendChild(tag);
-        }
-        container.appendChild(div);
-      });
-      document.getElementById('count-favoritos').textContent = favoritosArr.length;
     }
 
     // ==============================
@@ -1332,7 +1243,6 @@
     // ==============================
     document.addEventListener('DOMContentLoaded', () => {
       inicializarLidos();
-      inicializarFavoritos();
       inicializarNotifs();
       inicializarTema();
       restaurarEstadoColunas();
