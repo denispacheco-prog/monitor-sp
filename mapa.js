@@ -1,9 +1,11 @@
 // ============================================================
 // MAPA AO VIVO — MapLibre + OpenFreeMap
-// Camadas: radar de chuva (RainViewer), linhas de metrô/trem com status
-// (widget do Metrô e API da CPTM, via PROXY do index.html), aviões e helicópteros
+// Camadas: radar de chuva (RainViewer, desenhado por mapa-chuva.js), linhas de
+// metrô/trem com status (widget do Metrô e API da CPTM, via PROXY do index.html),
+// falta de energia (Enel) e alagamentos (CGE), também via PROXY, aviões e helicópteros
 // (adsb.lol, via PROXY), notícias de SP do reader com lugar, distritos e prédios 3D.
 // Traçados, distritos e lugares: dados/*, gerados por ferramentas/gerar-geo.py.
+// Regiões da Enel e pontos de alagamento: ferramentas/gerar-ocorrencias.py.
 // ============================================================
 window.MapaSP = (() => {
   const ESTILOS = {
@@ -13,9 +15,10 @@ window.MapaSP = (() => {
   const CENTRO = [-46.6333, -23.5505];
   const URL_METRO = 'https://www.metro.sp.gov.br/wp-content/themes/metrosp/direto-metro.php';
   const URL_CPTM  = 'https://api.cptm.sp.gov.br/AppCPTM/v1/Linhas/ObterStatus';
-  const URL_RADAR = 'https://api.rainviewer.com/public/weather-maps.json';
-  // O RainViewer só serve o radar até o zoom 7; o MapLibre amplia esse nível na escala da cidade.
-  const RADAR_ZOOM_MAX = 7;
+  const URL_ENEL = 'https://www.enel.com.br/pt-saopaulo/Informativos/mapa-falta-de-luz.html';
+  const URL_CGE = 'https://www.cgesp.org/v3/alagamentos.jsp';
+  const ENERGIA_MIN = 20;         // clientes sem luz para a região aparecer no mapa
+  const CRONICO_MIN = 4;          // dias com alagamento em dois anos para o ponto ser "recorrente"
   // ADS-B aberto num raio de 40 milhas náuticas (~75 km) do centro
   const URL_AVIOES = 'https://api.adsb.lol/v2/point/-23.55/-46.63/40';
   const AVIOES_MS = 20000;
@@ -37,14 +40,18 @@ window.MapaSP = (() => {
   let map = null;
   let geo = null;                 // { linhas, estacoes, distritos, rotulos }
   let status = {};                // linha -> { nivel, texto, descricao, operador, atualizado }
-  let fontes = { radar: null, metro: null, cptm: null, avioes: null, noticias: null };
-  let quadros = [], quadroAtual = 0, tocando = true, timerRadar = null;
+  let fontes = { radar: null, metro: null, cptm: null, energia: null, alagamentos: null, avioes: null, noticias: null };
+  let posRadar = 0, tocando = true, esperaRadar = 0, quadroNaTela = -1; // posRadar tem fração: anda entre os quadros
   let hoverDistrito = null, linhaFocada = null, popup = null, rafAnim = null;
   let avioes = new Map();         // hex -> aeronave (com rastro e hora da posição)
   let timerAvioes = null;
   let lugares = null, rxLugares = null;
+  let energia = { total: 0, hora: '', regioes: [] };  // regiões da Enel com clientes sem luz
+  let alagamentos = [];           // pontos do CGE de hoje
+  let regioesEnel = {}, pontosCGE = { ate: '', pontos: {}, cronicos: [] };
+  let abaAtiva = 'linhas';
   let noticiasPorLugar = new Map(), noticiasPorLinha = new Map();
-  let camadas = { radar: true, linhas: true, avioes: true, noticias: true, distritos: true, predios: true };
+  let camadas = { radar: true, linhas: true, energia: true, alagamentos: true, avioes: true, noticias: true, distritos: true, predios: true };
   try { Object.assign(camadas, JSON.parse(localStorage.getItem(CHAVE_CAMADAS) || '{}')); } catch (e) {}
 
   const $ = id => document.getElementById(id);
@@ -123,6 +130,7 @@ window.MapaSP = (() => {
     if (r[0].status === 'rejected') fontes.metro = fontes.metro || false;
     if (r[1].status === 'rejected') fontes.cptm = fontes.cptm || false;
     renderizarPainelLinhas();
+    renderizarAtencao();
     aplicarStatusNoMapa();
     renderizarFontes();
   }
@@ -157,68 +165,92 @@ window.MapaSP = (() => {
   }
 
   // ---------------------------------------------------------- radar
+  const chuvaSP = window.ChuvaSP;
+  const haChuva = () => chuvaSP.quadros.some(q => q.chove);
+
   async function atualizarRadar() {
     try {
-      const r = await fetch(URL_RADAR);
-      if (!r.ok) throw new Error('radar ' + r.status);
-      const d = await r.json();
-      const novos = (d.radar?.past || []).map(q => ({ tempo: new Date(q.time * 1000), url: `${d.host}${q.path}/512/{z}/{x}/{y}/2/1_1.png` }));
-      if (!novos.length) throw new Error('radar sem quadros');
-      const ultimoAntes = quadros.length ? quadros[quadros.length - 1].url : null;
-      quadros = novos;
-      fontes.radar = quadros[quadros.length - 1].tempo;
-      if (map && map.isStyleLoaded() && ultimoAntes !== quadros[quadros.length - 1].url) montarCamadasRadar();
-      const sl = $('radar-slider');
-      sl.max = quadros.length - 1;
-      if (ultimoAntes !== quadros[quadros.length - 1].url) mostrarQuadro(quadros.length - 1);
+      const estavaNoFim = quadroNaTela < 0 || posRadar >= chuvaSP.quadros.length - 1;
+      const mudou = await chuvaSP.carregar();
+      const ultimo = chuvaSP.quadros.length - 1;
+      fontes.radar = chuvaSP.quadros[ultimo].tempo;
+      $('radar-slider').max = ultimo;
+      if (mudou) { quadroNaTela = -1; mostrarQuadro(estavaNoFim ? ultimo : Math.min(posRadar, ultimo)); esperaRadar = 0; }
     } catch (e) {
       fontes.radar = fontes.radar || false;
     }
+    descreverChuva();
+    renderizarAtencao();
     renderizarFontes();
   }
 
-  function montarCamadasRadar() {
-    if (!map || !geo) return;
-    // remove quadros antigos
-    map.getStyle().layers.filter(l => l.id.startsWith('radar-')).forEach(l => map.removeLayer(l.id));
-    Object.keys(map.getStyle().sources).filter(s => s.startsWith('radar-')).forEach(s => map.removeSource(s));
-    const antes = map.getLayer('distritos-linha') ? 'distritos-linha' : undefined;
-    quadros.forEach((q, i) => {
-      map.addSource(`radar-${i}`, { type: 'raster', tiles: [q.url], tileSize: 512, maxzoom: RADAR_ZOOM_MAX, attribution: '<a href="https://www.rainviewer.com/" target="_blank">RainViewer</a>' });
-      map.addLayer({
-        id: `radar-${i}`, type: 'raster', source: `radar-${i}`,
-        layout: { visibility: camadas.radar ? 'visible' : 'none' },
-        paint: { 'raster-opacity': 0, 'raster-fade-duration': 0, 'raster-resampling': 'linear' },
-      }, antes);
-    });
-    mostrarQuadro(Math.min(quadroAtual, quadros.length - 1));
+  function montarCamadaRadar() {
+    if (!map || !geo || map.getLayer('radar-chuva')) return;
+    try {
+      map.addLayer(chuvaSP.camada({ id: 'radar-chuva', posicao: () => posRadar, escuro }), map.getLayer('distritos-linha') ? 'distritos-linha' : undefined);
+      map.setLayoutProperty('radar-chuva', 'visibility', camadas.radar ? 'visible' : 'none');
+    } catch (e) { console.warn('radar indisponível neste navegador:', e.message); }
+    $('radar-legenda').innerHTML = chuvaSP.FAIXAS.map(f => {
+      const [r, g, b] = f[escuro() ? 2 : 3];
+      return `<span><i style="background:rgb(${r},${g},${b})"></i>${f[1]}</span>`;
+    }).join('');
   }
 
-  function mostrarQuadro(i) {
-    if (!quadros.length) return;
-    quadroAtual = i;
-    if (map) quadros.forEach((_, j) => {
-      if (map.getLayer(`radar-${j}`)) map.setPaintProperty(`radar-${j}`, 'raster-opacity', j === i ? (escuro() ? 0.72 : 0.62) : 0);
-    });
-    const q = quadros[i];
-    const min = Math.round((Date.now() - q.tempo) / 60000);
-    $('radar-slider').value = i;
-    $('radar-hora').innerHTML = `${hhmm(q.tempo)}<small>${i === quadros.length - 1 ? 'mais recente' : `há ${min} min`}</small>`;
+  function mostrarQuadro(pos) {
+    const qs = chuvaSP.quadros;
+    if (!qs.length) return;
+    posRadar = pos;
+    $('radar-slider').value = pos;
+    map?.triggerRepaint();
+    const i = Math.round(pos);
+    if (i === quadroNaTela) return;
+    quadroNaTela = i;
+    const min = Math.round((Date.now() - qs[i].tempo) / 60000);
+    $('radar-hora').innerHTML = `${hhmm(qs[i].tempo)}<small>${chuvaSP.teste ? 'TESTE' : i === qs.length - 1 ? 'mais recente' : `há ${min} min`}</small>`;
   }
 
   function tocarRadar(sim) {
     tocando = sim;
     $('radar-play').textContent = sim ? '❚❚' : '▶';
     $('radar-play').title = sim ? 'Pausar animação' : 'Animar últimas 2 horas';
-    clearInterval(timerRadar);
-    if (!sim) return;
-    timerRadar = setInterval(() => {
-      if (document.hidden || !camadas.radar || !quadros.length) return;
-      // pausa um pouco no quadro mais recente antes de recomeçar
-      if (quadroAtual === quadros.length - 1 && !tocarRadar.espera) { tocarRadar.espera = 3; }
-      if (tocarRadar.espera) { tocarRadar.espera--; if (tocarRadar.espera) return; }
-      mostrarQuadro((quadroAtual + 1) % quadros.length);
-    }, 600);
+    if (sim) esperaRadar = 5000; // recomeça já
+  }
+
+  // chamado a cada quadro da animação; dt em ms
+  function andarRadar(dt) {
+    if (!camadas.radar || !haChuva()) return;
+    const ultimo = chuvaSP.quadros.length - 1;
+    if (!tocando) return map.triggerRepaint();           // parado no tempo, mas as gotas continuam
+    if (posRadar >= ultimo) {
+      esperaRadar += dt;                                 // demora mais no quadro mais recente
+      if (esperaRadar > 5000) { esperaRadar = 0; return mostrarQuadro(0); }
+      return map.triggerRepaint();
+    }
+    mostrarQuadro(Math.min(ultimo, posRadar + dt / 650));
+  }
+
+  // uma frase com o que o radar diz sobre a cidade agora
+  function descreverChuva() {
+    const el = $('radar-frase');
+    if (!geo) return;
+    if (!chuvaSP.quadros.length) { el.textContent = 'Radar indisponível agora'; return; }
+    geo.distritos.features.forEach(f => {
+      f.celulas ??= chuvaSP.celulasDe(f.geometry.coordinates, dentroDoAnel);
+      f.dbz = chuvaSP.dbzEm(f.celulas);
+    });
+    const hora = `${hhmm(chuvaSP.quadros[chuvaSP.quadros.length - 1].tempo)} · `; // a frase é do quadro mais recente, não do que está tocando
+    const molhados = geo.distritos.features.filter(f => f.dbz >= chuvaSP.CHOVE).sort((a, b) => b.dbz - a.dbz);
+    if (molhados.length) {
+      const pior = molhados[0].properties.nome, forca = chuvaSP.faixaDe(molhados[0].dbz)[1];
+      el.innerHTML = molhados.length === 1
+        ? `${hora}<strong>Chovendo em ${esc(pior)}</strong> (${forca})`
+        : `${hora}<strong>Chovendo em ${molhados.length} distritos</strong> · mais forte em ${esc(pior)} (${forca})`;
+      return;
+    }
+    const perto = chuvaSP.maisProxima(CENTRO[0], CENTRO[1]);
+    el.innerHTML = perto
+      ? `${hora}<strong>Sem chuva na cidade</strong> · a mais próxima está a ${Math.round(perto.km)} km do centro, a ${perto.rumo}`
+      : `${hora}<strong>Sem chuva</strong> num raio de 100 km do centro`;
   }
 
   // ---------------------------------------------------------- camadas do mapa
@@ -308,6 +340,39 @@ window.MapaSP = (() => {
         'text-allow-overlap': true, 'text-ignore-placement': true },
       paint: { 'text-color': escuro() ? '#151b23' : '#ffffff' } });
 
+    adicionarIcones();
+
+    // energia: o disco cresce com o número de clientes sem luz (área proporcional)
+    const visE = camadas.energia ? 'visible' : 'none', ambar = '#ffc233', apagado = '#1f2530';
+    map.addSource('energia', { type: 'geojson', data: geojsonEnergia() });
+    map.addLayer({ id: 'energia', type: 'circle', source: 'energia', layout: { visibility: visE, 'circle-sort-key': ['-', ['get', 'n']] },
+      paint: { 'circle-radius': ['interpolate', ['linear'], ['sqrt', ['get', 'n']], 4, 5, 22, 8, 70, 15, 220, 30],
+        'circle-color': apagado, 'circle-opacity': 0.9, 'circle-translate': [0, -16],
+        'circle-stroke-color': ambar, 'circle-stroke-width': ['case', ['get', 'longa'], 2.5, 1.2], 'circle-stroke-opacity': ['case', ['>=', ['get', 'n'], 200], 1, 0.55] } });
+    map.addLayer({ id: 'energia-icone', type: 'symbol', source: 'energia', layout: {
+        visibility: visE, 'icon-image': 'icone-raio', 'icon-size': ['interpolate', ['linear'], ['sqrt', ['get', 'n']], 4, 0.24, 22, 0.38, 70, 0.75, 220, 1.5],
+        'icon-allow-overlap': true, 'icon-ignore-placement': true },
+      paint: { 'icon-color': ambar, 'icon-translate': [0, -16], 'icon-opacity': ['case', ['>=', ['get', 'n'], 200], 1, 0.7] } });
+    map.addLayer({ id: 'energia-rotulo', type: 'symbol', source: 'energia', filter: ['>=', ['get', 'n'], 1000], layout: {
+        visibility: visE, 'text-field': ['concat', ['get', 'curto'], ' sem luz'], 'text-font': ['Noto Sans Regular'], 'text-size': 10.5,
+        'text-anchor': 'left', 'text-offset': ['interpolate', ['linear'], ['get', 'n'], 1000, ['literal', [1.2, -1.5]], 5000, ['literal', [1.8, -1.5]], 48000, ['literal', [3.2, -1.5]]], 'text-optional': true },
+      paint: { 'text-color': texto, 'text-halo-color': fundo, 'text-halo-width': 1.5 } });
+
+    // alagamentos: pontos que costumam alagar (discretos, de perto) e os de hoje
+    const visAl = camadas.alagamentos ? 'visible' : 'none';
+    map.addSource('alagamentos-cronicos', { type: 'geojson', data: geojsonCronicos() });
+    map.addLayer({ id: 'alagamentos-cronicos', type: 'circle', source: 'alagamentos-cronicos', minzoom: 11, layout: { visibility: visAl },
+      paint: { 'circle-radius': ['interpolate', ['linear'], ['get', 'vezes'], CRONICO_MIN, 3, 20, 7], 'circle-color': css('--chuva'), 'circle-opacity': 0.25,
+        'circle-stroke-color': css('--chuva'), 'circle-stroke-width': 1.2, 'circle-stroke-opacity': 0.9 } });
+    map.addSource('alagamentos', { type: 'geojson', data: geojsonAlagamentos() });
+    map.addLayer({ id: 'alagamentos-pulso', type: 'circle', source: 'alagamentos', filter: ['get', 'ativo'], layout: { visibility: visAl },
+      paint: { 'circle-radius': 11, 'circle-color': 'transparent', 'circle-stroke-color': ['get', 'cor'], 'circle-stroke-width': 2, 'circle-stroke-opacity': 0 } });
+    map.addLayer({ id: 'alagamentos', type: 'circle', source: 'alagamentos', layout: { visibility: visAl, 'circle-sort-key': ['case', ['get', 'ativo'], 1, 0] },
+      paint: { 'circle-radius': ['case', ['get', 'ativo'], 11, 8], 'circle-color': ['get', 'cor'], 'circle-opacity': ['case', ['get', 'ativo'], 1, 0.75], 'circle-stroke-color': fundo, 'circle-stroke-width': 2 } });
+    map.addLayer({ id: 'alagamentos-icone', type: 'symbol', source: 'alagamentos', layout: {
+        visibility: visAl, 'icon-image': 'icone-ondas', 'icon-size': ['case', ['get', 'ativo'], 0.5, 0.36], 'icon-allow-overlap': true, 'icon-ignore-placement': true },
+      paint: { 'icon-color': escuro() ? '#151b23' : '#ffffff' } });
+
     // notícias com lugar
     const visN = camadas.noticias ? 'visible' : 'none';
     map.addSource('noticias', { type: 'geojson', data: geojsonNoticias() });
@@ -322,7 +387,6 @@ window.MapaSP = (() => {
       paint: { 'text-color': '#ffffff' } });
 
     // aviões e helicópteros
-    adicionarIcones();
     const visA = camadas.avioes ? 'visible' : 'none';
     map.addSource('avioes', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     map.addSource('avioes-rastro', { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, lineMetrics: true });
@@ -347,7 +411,7 @@ window.MapaSP = (() => {
         'text-color': muted, 'text-halo-color': fundo, 'text-halo-width': 1.2,
         'text-opacity': ['step', ['zoom'], 0, 11, 1] } });
 
-    montarCamadasRadar();
+    montarCamadaRadar();
     aplicarStatusNoMapa();
     if (linhaFocada) map.setFeatureState({ source: 'linhas', id: linhaFocada }, { foco: true });
   }
@@ -370,6 +434,13 @@ window.MapaSP = (() => {
       g.fillRect(30.5, 38, 3, 22); g.fillRect(25, 56, 14, 3);
       g.lineWidth = 3; g.lineCap = 'round';
       g.beginPath(); g.moveTo(10, 8); g.lineTo(54, 52); g.moveTo(54, 8); g.lineTo(10, 52); g.stroke();
+    });
+    desenhar('icone-raio', g => {
+      g.beginPath(); [[38,4],[14,36],[29,36],[25,60],[50,26],[34,26]].forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fill();
+    });
+    desenhar('icone-ondas', g => {
+      g.lineWidth = 7; g.lineCap = 'round';
+      [18, 33, 48].forEach(y => { g.beginPath(); g.moveTo(8, y); g.bezierCurveTo(18, y - 12, 24, y - 12, 32, y); g.bezierCurveTo(40, y + 12, 46, y + 12, 56, y); g.stroke(); });
     });
   }
 
@@ -418,10 +489,12 @@ window.MapaSP = (() => {
 
   // Um laço só para tudo que se mexe: halo das linhas com alerta, anel das
   // notícias recentes e a posição estimada dos aviões entre uma leitura e outra.
-  let haAlertas = false, ultimoQuadroAnim = 0;
+  let haAlertas = false, ultimoQuadroAnim = 0, ultimoRadar = 0;
   function animar(t) {
     rafAnim = requestAnimationFrame(animar);
-    if (t - ultimoQuadroAnim < 80 || document.hidden || !map) return;
+    if (document.hidden || !map) return;
+    if (t - ultimoRadar >= 33) { andarRadar(Math.min(t - ultimoRadar, 200)); ultimoRadar = t; }
+    if (t - ultimoQuadroAnim < 80) return;
     ultimoQuadroAnim = t;
     if (haAlertas && map.getLayer('linhas-alerta'))
       map.setPaintProperty('linhas-alerta', 'line-opacity', 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(t / 380)));
@@ -429,6 +502,11 @@ window.MapaSP = (() => {
       const f = (t % 2400) / 2400;
       map.setPaintProperty('noticias-pulso', 'circle-radius', ['+', ['get', 'raio'], 4 + f * 16]);
       map.setPaintProperty('noticias-pulso', 'circle-stroke-opacity', 0.7 * (1 - f));
+    }
+    if (camadas.alagamentos && alagamentos.some(a => a.ativo) && map.getLayer('alagamentos-pulso')) {
+      const f = (t % 1800) / 1800;
+      map.setPaintProperty('alagamentos-pulso', 'circle-radius', 11 + f * 14);
+      map.setPaintProperty('alagamentos-pulso', 'circle-stroke-opacity', 0.8 * (1 - f));
     }
     if (camadas.avioes && avioes.size && map.getSource('avioes')) desenharAvioes();
     if (camadas.linhas && map.getLayer('linhas-fluxo')) {
@@ -445,7 +523,9 @@ window.MapaSP = (() => {
 
   function aplicarCamadas(mudou) {
     const grupos = {
-      radar: () => quadros.map((_, i) => `radar-${i}`),
+      radar: () => ['radar-chuva'],
+      energia: () => ['energia', 'energia-icone', 'energia-rotulo'],
+      alagamentos: () => ['alagamentos-cronicos', 'alagamentos-pulso', 'alagamentos', 'alagamentos-icone'],
       avioes: () => ['avioes', 'avioes-rastro', 'helis-rastro'],
       noticias: () => ['noticias', 'noticias-pulso', 'noticias-num'],
       linhas: () => ['linhas-brilho', 'linhas-alerta', 'linhas-traco', 'linhas-fluxo', 'linhas-fluxo-lento', 'estacoes', 'estacoes-rotulo', 'linhas-aviso', 'linhas-aviso-pulso', 'linhas-aviso-num'],
@@ -461,6 +541,9 @@ window.MapaSP = (() => {
     if (mudou === 'predios' && camadas.predios && map) map.easeTo({ pitch: 55, zoom: Math.max(map.getZoom(), 14.6), duration: 1200 });
     if (mudou === 'avioes' && camadas.avioes) atualizarAvioes();
     if (mudou === 'noticias' && camadas.noticias) atualizarNoticias();
+    if (mudou === 'energia' && camadas.energia) atualizarEnergia();
+    if (mudou === 'alagamentos' && camadas.alagamentos) atualizarAlagamentos();
+    if (mudou) { renderizarAtencao(); renderizarFontes(); }
     try { localStorage.setItem(CHAVE_CAMADAS, JSON.stringify(camadas)); } catch (e) {}
   }
 
@@ -507,7 +590,7 @@ window.MapaSP = (() => {
     return dentro;
   }
   function abrirPopupLocal(ponto, precisao) {
-    const distrito = geo.distritos.features.find(f => f.geometry.coordinates.some(poli => dentroDoAnel(ponto, poli[0])));
+    const distrito = distritoDe(ponto), chuva = chuvaSP.maisProxima(...ponto);
     const perto = geo.estacoes.features
       .map(f => ({ f, d: distanciaM(ponto, f.geometry.coordinates) }))
       .sort((a, b) => a.d - b.d).slice(0, 2);
@@ -522,7 +605,8 @@ window.MapaSP = (() => {
     abrirPopup(ponto, `<div class="pop-sub">Você está aqui${precisao ? ` · ±${Math.round(precisao)} m` : ''}</div>
       <div class="pop-titulo">${distrito ? esc(distrito.properties.nome) : 'Fora do município de SP'}</div>
       <div class="pop-sub" style="margin-top:8px">Estações mais próximas</div>
-      <div class="pop-linhas">${estacoes}</div>`);
+      <div class="pop-linhas">${estacoes}</div>
+      ${chuvaSP.quadros.length ? `<div class="pop-sub" style="margin-top:10px">Chuva no radar</div><div class="pop-corpo" style="margin-top:2px">${!chuva ? 'Nada num raio de 100 km' : chuva.km < 1 ? '<strong>Em cima de você</strong>' : `<strong>A ${Math.round(chuva.km)} km</strong>, a ${chuva.rumo}`}</div>` : ''}`);
   }
 
   function abrirPopup(lngLat, html) {
@@ -532,26 +616,30 @@ window.MapaSP = (() => {
   }
   const abrirPopupLinha = (num, lngLat) => abrirPopup(lngLat, htmlStatusLinha(num));
 
-  async function abrirPopupDistrito(f, lngLat) {
-    const nome = f.properties.nome;
+  async function abrirPopupDistrito(nome, lngLat) {
+    const f = geo.distritos.features.find(x => x.properties.nome === nome);
     const [lon, lat] = JSON.parse(f.properties.centro);
-    const p = abrirPopup(lngLat, `<div class="pop-sub">Distrito</div><div class="pop-titulo">${esc(nome)}</div><div class="pop-atual">Buscando o tempo agora…</div>`);
+    const ene = energia.regioes.find(r => r.distrito === nome), alag = alagamentos.filter(a => a.distrito === nome && a.ativo);
+    const chuva = f.dbz >= chuvaSP.CHOVE ? chuvaSP.faixaDe(f.dbz)[1] : 'sem chuva';
+    const topo = `<div class="pop-sub">Distrito</div><div class="pop-titulo">${esc(nome)}</div>`;
+    const cidade = `<dl class="pop-tempo">
+        <dt>Radar</dt><dd>${chuvaSP.quadros.length ? chuva : '—'}</dd>
+        <dt>Sem luz</dt><dd>${fontes.energia ? (ene ? `${ene.n.toLocaleString('pt-BR')} cliente${ene.n > 1 ? 's' : ''}` : 'nenhum registro') : '—'}</dd>
+        <dt>Alagamentos</dt><dd>${fontes.alagamentos ? (alag.length ? `${alag.length} ativo${alag.length > 1 ? 's' : ''}` : 'nenhum ativo') : '—'}</dd>
+      </dl>`;
+    const p = abrirPopup(lngLat, `${topo}<div class="pop-atual">Buscando o tempo agora…</div>${cidade}`);
     try {
-      const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,apparent_temperature,precipitation,relative_humidity_2m,wind_speed_10m,weather_code&timezone=America%2FSao_Paulo`;
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code&timezone=America%2FSao_Paulo`;
       const c = (await (await fetch(url)).json()).current;
       if (!p.isOpen()) return;
       const desc = typeof codeToDesc === 'function' ? codeToDesc(c.weather_code) : '';
       const emoji = typeof codeToEmoji === 'function' ? codeToEmoji(c.weather_code) : '';
-      p.setHTML(`<div class="pop-sub">Distrito</div><div class="pop-titulo">${esc(nome)}</div>
+      p.setHTML(`${topo}
         <div class="pop-corpo"><span class="pop-temp">${emoji} ${Math.round(c.temperature_2m)}°</span> ${esc(desc)}</div>
-        <dl class="pop-tempo">
-          <dt>Sensação</dt><dd>${Math.round(c.apparent_temperature)}°</dd>
-          <dt>Chuva agora</dt><dd>${c.precipitation.toFixed(1)} mm</dd>
-          <dt>Umidade</dt><dd>${c.relative_humidity_2m}%</dd>
-          <dt>Vento</dt><dd>${Math.round(c.wind_speed_10m)} km/h</dd>
-        </dl><div class="pop-atual">Open-Meteo · ${hhmm(new Date())}</div>`);
+        <div class="pop-atual" style="margin-top:2px">Sensação ${Math.round(c.apparent_temperature)}° · umidade ${c.relative_humidity_2m}% · vento ${Math.round(c.wind_speed_10m)} km/h</div>
+        ${cidade}<div class="pop-atual">Open-Meteo · RainViewer · Enel · CGE · ${hhmm(new Date())}</div>`);
     } catch (e) {
-      if (p.isOpen()) p.setHTML(`<div class="pop-sub">Distrito</div><div class="pop-titulo">${esc(nome)}</div><div class="pop-atual">Tempo indisponível agora.</div>`);
+      if (p.isOpen()) p.setHTML(`${topo}<div class="pop-atual">Tempo indisponível agora.</div>${cidade}`);
     }
   }
 
@@ -567,7 +655,7 @@ window.MapaSP = (() => {
       if (hoverDistrito != null && map.getSource('distritos')) map.setFeatureState({ source: 'distritos', id: hoverDistrito }, { hover: false });
       hoverDistrito = null;
     });
-    ['linhas-traco', 'estacoes', 'avioes', 'noticias', 'linhas-aviso'].forEach(l => {
+    ['linhas-traco', 'estacoes', 'avioes', 'noticias', 'linhas-aviso', 'energia', 'alagamentos', 'alagamentos-cronicos'].forEach(l => {
       map.on('mouseenter', l, () => { map.getCanvas().style.cursor = 'pointer'; });
       map.on('mouseleave', l, () => { map.getCanvas().style.cursor = ''; });
     });
@@ -576,18 +664,23 @@ window.MapaSP = (() => {
       $('mapa-coord').textContent = `LAT ${lat.toFixed(4)} · LON ${lng.toFixed(4)}`;
     });
 
-    // um clique: avião > notícia > estação > linha > distrito
+    // um clique: avião > alagamento > aviso de linha > notícia > energia > estação > linha > ponto recorrente > distrito
     map.on('click', e => {
       const caixa = [[e.point.x - 8, e.point.y - 8], [e.point.x + 8, e.point.y + 8]];
-      const camadasClicaveis = ['avioes', 'linhas-aviso', 'noticias', 'estacoes', 'linhas-traco', 'distritos-fill'].filter(l => map.getLayer(l) && map.getLayoutProperty(l, 'visibility') !== 'none');
+      const camadasClicaveis = ['avioes', 'alagamentos', 'linhas-aviso', 'noticias', 'energia', 'estacoes', 'linhas-traco', 'alagamentos-cronicos', 'distritos-fill'].filter(l => map.getLayer(l) && map.getLayoutProperty(l, 'visibility') !== 'none');
       const fs = map.queryRenderedFeatures(caixa, { layers: camadasClicaveis });
       const avi = fs.find(f => f.layer.id === 'avioes');
       const noti = fs.find(f => f.layer.id === 'noticias');
       const est = fs.find(f => f.layer.id === 'estacoes');
       if (avi) return abrirPopupAviao(avi.properties.hex);
+      const alag = fs.find(f => f.layer.id === 'alagamentos');
+      if (alag) return abrirPopupAlagamento(alagamentos[alag.properties.i]);
       const aviso = fs.find(f => f.layer.id === 'linhas-aviso');
       if (aviso) return abrirPopupLinha(aviso.properties.linha, aviso.geometry.coordinates);
       if (noti) return abrirPopupNoticias(noti.properties.lugar);
+      const ene = fs.find(f => f.layer.id === 'energia');
+      if (ene) return abrirPopupEnergia(energia.regioes.find(r => r.id === ene.properties.id));
+      const cron = fs.find(f => f.layer.id === 'alagamentos-cronicos');
       const lin = fs.find(f => f.layer.id === 'linhas-traco');
       const dis = fs.find(f => f.layer.id === 'distritos-fill');
       if (est) {
@@ -599,8 +692,10 @@ window.MapaSP = (() => {
           }).join('')}</div>`);
       } else if (lin) {
         abrirPopupLinha(lin.properties.linha, e.lngLat);
+      } else if (cron) {
+        abrirPopupCronico(cron.properties, cron.geometry.coordinates);
       } else if (dis) {
-        abrirPopupDistrito(dis, e.lngLat);
+        abrirPopupDistrito(dis.properties.nome, e.lngLat);
       } else {
         popup?.remove();
       }
@@ -612,14 +707,34 @@ window.MapaSP = (() => {
       const b = e.target.closest('.linha-item');
       if (b) focarLinha(b.dataset.linha);
     });
+    $('mapa-atencao-lista').addEventListener('click', e => {
+      const b = e.target.closest('[data-distrito]'), l = e.target.closest('[data-linha]');
+      if (l) return focarLinha(l.dataset.linha);
+      if (!b) return;
+      const f = geo.distritos.features.find(x => x.properties.nome === b.dataset.distrito);
+      const centro = JSON.parse(f.properties.centro);
+      map.flyTo({ center: centro, zoom: Math.max(map.getZoom(), 12.6), duration: 1200 });
+      abrirPopupDistrito(b.dataset.distrito, centro);
+    });
     const painel = $('mapa-linhas');
     let recolhido = window.innerWidth <= 680;
     try { const v = localStorage.getItem(CHAVE_PAINEL); if (v !== null) recolhido = v === '1'; } catch (e) {}
     painel.classList.toggle('recolhido', recolhido);
-    $('mapa-linhas-topo').addEventListener('click', () => {
-      const r = painel.classList.toggle('recolhido');
-      try { localStorage.setItem(CHAVE_PAINEL, r ? '1' : '0'); } catch (e) {}
+    // a aba aberta, clicada de novo, recolhe o painel
+    const abas = [...document.querySelectorAll('.mapa-aba')];
+    const mostrarAba = () => abas.forEach(b => {
+      const ativa = b.dataset.aba === abaAtiva;
+      b.classList.toggle('ativa', ativa);
+      b.setAttribute('aria-expanded', String(ativa && !painel.classList.contains('recolhido')));
+      $(`aba-${b.dataset.aba}`).hidden = !ativa;
     });
+    abas.forEach(b => b.addEventListener('click', () => {
+      if (b.dataset.aba === abaAtiva) painel.classList.toggle('recolhido');
+      else { abaAtiva = b.dataset.aba; painel.classList.remove('recolhido'); }
+      mostrarAba();
+      try { localStorage.setItem(CHAVE_PAINEL, painel.classList.contains('recolhido') ? '1' : '0'); } catch (e) {}
+    }));
+    mostrarAba();
     document.querySelectorAll('.camada-btn').forEach(b => b.addEventListener('click', () => {
       camadas[b.dataset.camada] = !camadas[b.dataset.camada];
       aplicarCamadas(b.dataset.camada);
@@ -634,8 +749,191 @@ window.MapaSP = (() => {
     const nAvioes = avioes.size ? ` ${avioes.size}${nHeli ? ` (${nHeli} HELI)` : ''}` : '';
     const nNot = [...noticiasPorLugar.values()].reduce((s, l) => s + l.length, 0);
     $('mapa-fontes').innerHTML = item('RADAR', fontes.radar) + item('METRÔ', fontes.metro) + item('CPTM', fontes.cptm)
+      + (camadas.energia ? item('ENEL', fontes.energia) : '')
+      + (camadas.alagamentos ? item(`CGE ${alagamentos.filter(a => a.ativo).length}`, fontes.alagamentos) : '')
       + (camadas.avioes ? item('AVIÕES' + nAvioes, fontes.avioes) : '')
       + (camadas.noticias ? item(`NOTÍCIAS ${nNot}`, fontes.noticias) : '');
+  }
+
+  // ---------------------------------------------------------- falta de energia (Enel)
+  const milhar = n => n.toLocaleString('pt-BR');
+  const semAcento = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const FAIXAS_ENEL = [['semLuz1h', '1 h'], ['semLuz3h', '3 h'], ['semLuz6h', '6 h'], ['semLuz12h', '12 h'], ['semLuz24h', '24 h'], ['semLuz48h', '48 h']];
+  const janela5min = () => Math.floor(Date.now() / 300000); // renova a cópia do proxy a cada 5 min
+
+  async function atualizarEnergia() {
+    if (!camadas.energia) return;
+    try {
+      // a página oficial traz os números num campo oculto, em JSON
+      const doc = new DOMParser().parseFromString(await viaProxy(`${URL_ENEL}?t=${janela5min()}`), 'text/html');
+      const d = JSON.parse(doc.getElementById('faltaEnergiaTableData').getAttribute('value'));
+      const distritos = new Map(geo.distritos.features.map(f => [semAcento(f.properties.nome), f.properties.nome]));
+      const regioes = d.Regioes.map(r => {
+        const faixas = FAIXAS_ENEL.map(([k, nome]) => [nome, r[k] || 0]).filter(f => f[1]);
+        return { id: r.idRegiao, nome: r.nomeRegiao, municipio: r.municipio, pos: regioesEnel[r.idRegiao], faixas,
+          n: faixas.reduce((s, f) => s + f[1], 0), longa: (r.semLuz12h || 0) + (r.semLuz24h || 0) + (r.semLuz48h || 0),
+          distrito: r.idMunicipio === '3550308' ? distritos.get(semAcento(r.nomeRegiao)) : null };
+      }).filter(r => r.n && r.pos);
+      const sp = d.MapaClientes.find(m => m.IdMunicipio === 3550308);
+      const m = /^(\d\d)\/(\d\d)\/(\d{4}) (\d\d):(\d\d)/.exec(d.Operacao.DataDaAtualizacao);
+      energia = { total: sp?.ClientesSemLuz ?? 0, regioes, hora: m ? `${m[4]}:${m[5]}` : '' };
+      fontes.energia = m ? new Date(+m[3], m[2] - 1, +m[1], +m[4], +m[5]) : new Date();
+      map?.getSource('energia')?.setData(geojsonEnergia());
+    } catch (e) {
+      fontes.energia = fontes.energia || false;
+    }
+    renderizarAtencao();
+    renderizarFontes();
+  }
+  const geojsonEnergia = () => ({ type: 'FeatureCollection', features: energia.regioes.filter(r => r.n >= ENERGIA_MIN).map(r => ({
+    type: 'Feature', geometry: { type: 'Point', coordinates: r.pos },
+    properties: { id: r.id, n: r.n, longa: r.longa >= 50, curto: r.n >= 1000 ? `${(r.n / 1000).toFixed(r.n < 10000 ? 1 : 0).replace('.', ',')} mil` : String(r.n) } })) });
+
+  function abrirPopupEnergia(r) {
+    if (!r) return;
+    abrirPopup(r.pos, `<div class="pop-sub">Falta de energia${r.distrito ? '' : ' · ' + esc(r.municipio)}</div>
+      <div class="pop-titulo">${esc(r.nome)}</div>
+      <div class="pop-corpo"><span class="pop-temp">${milhar(r.n)}</span> clientes sem luz</div>
+      <div class="pop-sub" style="margin-top:8px">Por tempo sem luz</div>
+      <dl class="pop-tempo" style="margin-top:4px">${r.faixas.map(([nome, n]) => `<dt>${nome}</dt><dd>${milhar(n)}</dd>`).join('')}</dl>
+      <div class="pop-atual">Faixas como a Enel publica · atualizado ${esc(energia.hora)} · <a href="${URL_ENEL}" target="_blank" rel="noopener">mapa da Enel ↗</a></div>`);
+  }
+
+  // ---------------------------------------------------------- alagamentos (CGE)
+  const CHAVE_GEOCODE = 'monitor-sp-alag-lugares';
+  let achados = {};
+  try { achados = JSON.parse(localStorage.getItem(CHAVE_GEOCODE) || '{}'); } catch (e) {}
+  const chaveCGE = t => semAcento(t).replace(/[^a-z0-9]+/g, ' ').trim();
+
+  async function atualizarAlagamentos() {
+    if (!camadas.alagamentos) return;
+    try {
+      const dia = new URLSearchParams(location.search).get('alagamentos'); // teste: ?alagamentos=09/12/2026
+      const url = dia ? `${URL_CGE}?dataBusca=${encodeURIComponent(dia)}&enviaBusca=Buscar` : `${URL_CGE}?t=${janela5min()}`;
+      const doc = new DOMParser().parseFromString(await viaProxy(url), 'text/html');
+      if (!doc.querySelector('.col-alagamentos')) throw new Error('página do CGE mudou');
+      const partes = li => [...(li?.childNodes || [])].filter(n => n.nodeType === 3).map(n => n.textContent.trim());
+      const lista = [];
+      doc.querySelectorAll('.tb-pontos-de-alagamentos').forEach(tb => {
+        const bairro = tb.querySelector('.bairro')?.textContent.trim() || '';
+        tb.querySelectorAll('.ponto-de-alagamento').forEach(p => {
+          const tipo = p.querySelector('li')?.className || '';
+          const [horas = '', local] = partes(p.querySelector('.col-local'));
+          const [sentido = '', ref = ''] = partes(p.querySelector('.arial-descr-alag:not(.col-local)'));
+          if (!local) return;
+          lista.push({ bairro, local, ref: ref.replace(/^Referência:\s*/i, ''), sentido: sentido.replace(/^Sentido:\s*/i, ''),
+            horas: horas.replace(/^De\s+/i, '').replace(/\s+a$/, '').replace(/\s+a\s+/, ' às '), ativo: /^ativo/.test(tipo), passa: !/intransitavel/.test(tipo) });
+        });
+      });
+      for (const a of lista) {
+        Object.assign(a, await localizarAlagamento(a));
+        if (a.pos) a.distrito = distritoDe(a.pos)?.properties.nome;
+      }
+      alagamentos = lista;
+      fontes.alagamentos = new Date();
+      map?.getSource('alagamentos')?.setData(geojsonAlagamentos());
+    } catch (e) {
+      fontes.alagamentos = fontes.alagamentos || false;
+    }
+    renderizarAtencao();
+    renderizarFontes();
+  }
+
+  const distritoDe = ponto => geo.distritos.features.find(f => f.geometry.coordinates.some(poli => dentroDoAnel(ponto, poli[0])));
+
+  // Cruzamento já visto nos últimos anos > busca no OpenStreetMap > centro do bairro
+  async function localizarAlagamento(a) {
+    const rua = chaveCGE(a.local), conhecido = pontosCGE.pontos[`${rua}|${chaveCGE(a.ref)}`];
+    if (conhecido) return { pos: conhecido.slice(0, 2), vezes: conhecido[2] };
+    if (achados[rua]) return { pos: achados[rua], aprox: 'na via' };
+    try {
+      const nome = a.local.replace(/^AV\b/, 'Avenida').replace(/^R\b/, 'Rua').replace(/^PCA?\b/, 'Praça').replace(/\bPROF\b/, 'Professor').replace(/\bDR\b/, 'Doutor');
+      const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=br&bounded=1&viewbox=-46.83,-23.35,-46.36,-24.01&q=${encodeURIComponent(nome)}`);
+      const [x] = await r.json();
+      await new Promise(ok => setTimeout(ok, 1100)); // limite de uso: 1 busca por segundo
+      if (x) {
+        achados[rua] = [+x.lon, +x.lat];
+        try { localStorage.setItem(CHAVE_GEOCODE, JSON.stringify(achados)); } catch (e) {}
+        return { pos: achados[rua], aprox: 'na via' };
+      }
+    } catch (e) { /* segue para o bairro */ }
+    for (const nome of a.bairro.split('/')) {
+      const f = geo.distritos.features.find(x => semAcento(x.properties.nome) === semAcento(nome));
+      if (f) return { pos: JSON.parse(f.properties.centro), aprox: 'no bairro' };
+    }
+    return { pos: null };
+  }
+
+  const corAlagamento = a => css(!a.ativo ? '--st-neutro' : a.passa ? '--st-atencao' : '--st-grave');
+  const geojsonAlagamentos = () => ({ type: 'FeatureCollection', features: alagamentos.map((a, i) => ({ a, i })).filter(x => x.a.pos).map(({ a, i }) => ({
+    type: 'Feature', geometry: { type: 'Point', coordinates: a.pos }, properties: { i, ativo: a.ativo, cor: corAlagamento(a) } })) });
+  const geojsonCronicos = () => ({ type: 'FeatureCollection', features: pontosCGE.cronicos.filter(p => p[2] >= CRONICO_MIN).map(p => ({
+    type: 'Feature', geometry: { type: 'Point', coordinates: [p[0], p[1]] }, properties: { vezes: p[2], ultima: p[3], nome: p[4] } })) });
+
+  // "AV PROF FRANCISCO MORATO" -> "Av Prof Francisco Morato"
+  const titulo = t => String(t).toLowerCase().split(/(\s+|[/-])/).map((w, i) => i && /^(de|da|do|das|dos|e)$/.test(w) ? w : w.charAt(0).toUpperCase() + w.slice(1)).join('');
+
+  function abrirPopupAlagamento(a) {
+    if (!a) return;
+    const n = a.ativo ? (a.passa ? 'atencao' : 'grave') : 'encerrada';
+    abrirPopup(a.pos, `<div class="pop-sub">Alagamento · ${esc(a.bairro)}</div>
+      <div class="pop-titulo">${esc(titulo(a.local))}</div>
+      <div class="pop-corpo"><strong class="st-${n}">${a.ativo ? (a.passa ? '▲ Ativo, dá para passar' : '✕ Ativo, intransitável') : 'Já escoou'}</strong></div>
+      <dl class="pop-tempo"><dt>Horário</dt><dd>${a.ativo ? 'desde ' : ''}${esc(a.horas)}</dd>
+        ${a.ref ? `<dt>Referência</dt><dd>${esc(titulo(a.ref))}</dd>` : ''}
+        ${a.sentido ? `<dt>Sentido</dt><dd>${esc(titulo(a.sentido))}</dd>` : ''}
+        ${a.vezes > 1 ? `<dt>Histórico</dt><dd>${a.vezes} vezes em 2 anos</dd>` : ''}</dl>
+      <div class="pop-atual">${a.aprox ? `Posição aproximada (${a.aprox}) · ` : ''}CGE · <a href="${URL_CGE}" target="_blank" rel="noopener">lista oficial ↗</a></div>`);
+  }
+  function abrirPopupCronico(p, pos) {
+    const [local, ref] = p.nome.split('|');
+    abrirPopup(pos, `<div class="pop-sub">Ponto que costuma alagar</div>
+      <div class="pop-titulo">${esc(titulo(local))}</div>${ref ? `<div class="pop-corpo">Referência: ${esc(titulo(ref))}</div>` : ''}
+      <dl class="pop-tempo"><dt>Em 2 anos</dt><dd>${p.vezes} vezes</dd><dt>Última</dt><dd>${p.ultima.split('-').reverse().join('/')}</dd></dl>
+      <div class="pop-atual">Histórico do CGE até ${pontosCGE.ate.split('-').reverse().join('/')}</div>`);
+  }
+
+  // ---------------------------------------------------------- atenção agora
+  // Junta as fontes por distrito. Os pontos só servem para ordenar: 4 ou mais é grave.
+  function calcularAtencao() {
+    const itens = [];
+    for (const f of geo.distritos.features) {
+      const nome = f.properties.nome, motivos = [];
+      let pts = 0;
+      const ene = energia.regioes.find(r => r.distrito === nome);
+      if (camadas.energia && ene && ene.n >= 200) { pts += ene.n >= 10000 ? 4 : ene.n >= 3000 ? 3 : ene.n >= 1000 ? 2 : 1; motivos.push(`${milhar(ene.n)} sem luz`); }
+      const ativos = camadas.alagamentos ? alagamentos.filter(a => a.ativo && a.distrito === nome) : [];
+      if (ativos.length) { pts += ativos.some(a => !a.passa) ? 4 : 2; motivos.push(`${ativos.length} alagamento${ativos.length > 1 ? 's' : ''}`); }
+      if (camadas.radar && f.dbz >= 33) { pts += f.dbz >= 47 ? 3 : f.dbz >= 40 ? 2 : 1; motivos.push(`chuva ${chuvaSP.faixaDe(f.dbz)[1]}`); }
+      if (pts) itens.push({ nome, pts, motivos, peso: ene?.n || 0 });
+    }
+    return itens.sort((a, b) => b.pts - a.pts || b.peso - a.peso);
+  }
+
+  function renderizarAtencao() {
+    if (!geo) return;
+    const itens = calcularAtencao();
+    const linhas = geo.linhas.features.map(f => f.properties).filter(l => ['atencao', 'grave'].includes(statusDe(l.linha).nivel));
+    const grave = itens.some(i => i.pts >= 4) || linhas.some(l => statusDe(l.linha).nivel === 'grave');
+    const total = itens.length + linhas.length, selo = $('mapa-atencao-selo');
+    selo.textContent = total || '✓';
+    selo.className = `aba-selo ${grave ? 'grave' : linhas.length || itens.some(i => i.pts >= 2) ? 'atencao' : total ? '' : 'ok'}`;
+    const ativos = alagamentos.filter(a => a.ativo).length;
+    const num = (v, rotulo) => `<div><strong>${v}</strong><span>${rotulo}</span></div>`;
+    const html = [`<div class="atencao-numeros">${num(camadas.energia && fontes.energia ? milhar(energia.total) : '—', 'clientes sem luz')}${num(camadas.alagamentos && fontes.alagamentos ? ativos : '—', ativos === 1 ? 'alagamento ativo' : 'alagamentos ativos')}</div>`];
+    linhas.forEach(l => {
+      const s = statusDe(l.linha);
+      html.push(`<button class="linha-item alerta" data-linha="${l.linha}" title="${esc(s.descricao || s.texto)}">${chip(l.linha, l.cor)}
+        <span class="linha-txt"><span class="linha-nome">${esc(l.nome)}</span><span class="linha-sit">${esc(s.texto)}</span></span><span class="st-icone st-${s.nivel}">${ST[s.nivel].icone}</span></button>`);
+    });
+    itens.slice(0, 14).forEach(i => {
+      const n = i.pts >= 4 ? 'grave' : i.pts >= 2 ? 'atencao' : 'leve';
+      html.push(`<button class="linha-item atencao-item" data-distrito="${esc(i.nome)}" title="Ir para ${esc(i.nome)}">
+        <span class="atencao-barra n-${n}"></span><span class="linha-txt"><span class="linha-nome">${esc(i.nome)}</span><span class="linha-sit">${esc(i.motivos.join(' · '))}</span></span></button>`);
+    });
+    if (itens.length > 14) html.push(`<div class="mapa-linhas-nota" style="border:0">e mais ${itens.length - 14} distritos</div>`);
+    if (!total) html.push('<div class="estado">Nada fora do normal nas fontes ligadas.</div>');
+    $('mapa-atencao-lista').innerHTML = html.join('');
   }
 
   // ---------------------------------------------------------- aviões e helicópteros
@@ -801,9 +1099,11 @@ window.MapaSP = (() => {
 
   // ---------------------------------------------------------- ciclo de vida
   async function carregarGeo() {
-    const [linhas, estacoes, distritos, lug] = await Promise.all(
-      ['linhas.geojson', 'estacoes.geojson', 'distritos.geojson', 'lugares.json'].map(n => fetch(`dados/${n}`).then(r => r.json())));
+    const [linhas, estacoes, distritos, lug, enel, cge] = await Promise.all(
+      ['linhas.geojson', 'estacoes.geojson', 'distritos.geojson', 'lugares.json', 'enel-regioes.json', 'alagamentos.json'].map(n => fetch(`dados/${n}`).then(r => r.json())));
     prepararLugares(lug);
+    regioesEnel = enel;
+    pontosCGE = cge;
     const rotulos = { type: 'FeatureCollection', features: distritos.features.map(f => ({
       type: 'Feature', properties: { nome: f.properties.nome }, geometry: { type: 'Point', coordinates: f.properties.centro } })) };
     // queryRenderedFeatures devolve arrays das propriedades como texto; guardamos já como texto
@@ -823,7 +1123,7 @@ window.MapaSP = (() => {
       style: escuro() ? ESTILOS.escuro : ESTILOS.claro,
       center: CENTRO, zoom: window.innerWidth <= 680 ? 9.6 : 10.4, pitch: 0,
       maxBounds: [[-48.2, -24.6], [-45.2, -22.6]], minZoom: 8,
-      attributionControl: { compact: true },
+      attributionControl: { compact: true, customAttribution: '<a href="https://www.rainviewer.com/" target="_blank">RainViewer</a>' },
       hash: 'mapa', // #mapa=zoom/lat/lon/rumo/inclinação: dá para compartilhar uma vista
       cooperativeGestures: window.matchMedia('(hover: none)').matches,
     });
@@ -865,6 +1165,8 @@ window.MapaSP = (() => {
     if (!iniciado || !geo) return;
     atualizarRadar();
     atualizarStatus();
+    atualizarEnergia();
+    atualizarAlagamentos();
     atualizarNoticias();
   }
 
