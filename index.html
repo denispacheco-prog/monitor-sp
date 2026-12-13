@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="mapa.css" />
   <script defer src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
   <script defer src="mapa-chuva.js"></script>
+  <script defer src="onibus.js"></script>
   <script defer src="mapa.js"></script>
   <style>
     /* ============================================================
@@ -403,7 +404,7 @@
         <div class="card-header">
           <h2>São Paulo agora <span class="mapa-ao-vivo">ao vivo</span></h2>
           <div class="card-acoes">
-            <a class="card-fonte" href="https://www.metro.sp.gov.br/" target="_blank" rel="noopener">Metrô · CPTM · RainViewer · Enel · CGE · adsb.lol · Reader · OpenStreetMap</a>
+            <a class="card-fonte" href="https://www.metro.sp.gov.br/" target="_blank" rel="noopener">Metrô · CPTM · RainViewer · SPTrans · Enel · CGE · adsb.lol · Reader · OpenStreetMap</a>
           </div>
         </div>
         <div class="card-body">
@@ -413,10 +414,14 @@
             <div class="mapa-abas">
               <button class="mapa-aba" data-aba="linhas" aria-controls="aba-linhas" title="Situação das linhas (clique de novo para recolher)">Linhas <span class="mapa-resumo" id="mapa-resumo"></span></button>
               <button class="mapa-aba" data-aba="atencao" aria-controls="aba-atencao" title="O que está fora do normal agora">Atenção <span class="aba-selo" id="mapa-atencao-selo">…</span></button>
+              <button class="mapa-aba" data-aba="onibus" aria-controls="aba-onibus" title="Previsão de chegada nos seus pontos">Ônibus</button>
             </div>
             <div class="mapa-aba-corpo" id="aba-linhas">
               <div class="mapa-linhas-lista" id="mapa-linhas-lista"><div class="estado">Carregando...</div></div>
               <div class="mapa-linhas-nota">Status oficial do Metrô (1–5, 15, 17) e da CPTM (10). As concessionárias das linhas 7–9 e 11–13 não publicam status aberto.</div>
+            </div>
+            <div class="mapa-aba-corpo" id="aba-onibus" hidden>
+              <div class="mapa-linhas-lista" id="onibus-painel"><div class="estado">Carregando...</div></div>
             </div>
             <div class="mapa-aba-corpo" id="aba-atencao" hidden>
               <div class="mapa-linhas-lista" id="mapa-atencao-lista"><div class="estado">Carregando...</div></div>
@@ -427,6 +432,7 @@
           <div class="mapa-painel mapa-camadas" role="group" aria-label="Camadas do mapa">
             <button class="camada-btn" data-camada="radar">Radar de chuva</button>
             <button class="camada-btn" data-camada="linhas">Metrô e trens</button>
+            <button class="camada-btn" data-camada="onibus">Ônibus</button>
             <button class="camada-btn" data-camada="energia">Energia</button>
             <button class="camada-btn" data-camada="alagamentos">Alagamentos</button>
             <button class="camada-btn" data-camada="avioes">Aviões</button>

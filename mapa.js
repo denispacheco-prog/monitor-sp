@@ -4,6 +4,7 @@
 // metrô/trem com status (widget do Metrô e API da CPTM, via PROXY do index.html),
 // falta de energia (Enel) e alagamentos (CGE), também via PROXY, aviões e helicópteros
 // (adsb.lol, via PROXY), notícias de SP do reader com lugar, distritos e prédios 3D.
+// Ônibus (SPTrans) em onibus.js.
 // Traçados, distritos e lugares: dados/*, gerados por ferramentas/gerar-geo.py.
 // Regiões da Enel e pontos de alagamento: ferramentas/gerar-ocorrencias.py.
 // ============================================================
@@ -27,7 +28,7 @@ window.MapaSP = (() => {
   const URL_READER = 'https://denispacheco-prog.github.io/reader/reader.json';
   const NOTICIAS_HORAS = 72;
   const CHAVE_CAMADAS = 'monitor-sp-mapa-camadas';
-  const CHAVE_PAINEL  = 'monitor-sp-mapa-painel';
+  const CHAVE_PAINEL  = 'monitor-sp-mapa-painel', CHAVE_ABA = 'monitor-sp-mapa-aba';
 
   const ST = {
     normal:    { icone: '✓', rotulo: 'Operação normal' },
@@ -50,8 +51,9 @@ window.MapaSP = (() => {
   let alagamentos = [];           // pontos do CGE de hoje
   let regioesEnel = {}, pontosCGE = { ate: '', pontos: {}, cronicos: [] };
   let abaAtiva = 'linhas';
+  try { abaAtiva = localStorage.getItem(CHAVE_ABA) || abaAtiva; } catch (e) {}
   let noticiasPorLugar = new Map(), noticiasPorLinha = new Map();
-  let camadas = { radar: true, linhas: true, energia: true, alagamentos: true, avioes: true, noticias: true, distritos: true, predios: true };
+  let camadas = { radar: true, linhas: true, energia: true, alagamentos: true, onibus: true, avioes: true, noticias: true, distritos: true, predios: true };
   try { Object.assign(camadas, JSON.parse(localStorage.getItem(CHAVE_CAMADAS) || '{}')); } catch (e) {}
 
   const $ = id => document.getElementById(id);
@@ -386,6 +388,8 @@ window.MapaSP = (() => {
         'text-allow-overlap': true, 'text-ignore-placement': true },
       paint: { 'text-color': '#ffffff' } });
 
+    OnibusSP.montar();
+
     // aviões e helicópteros
     const visA = camadas.avioes ? 'visible' : 'none';
     map.addSource('avioes', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
@@ -437,6 +441,14 @@ window.MapaSP = (() => {
     });
     desenhar('icone-raio', g => {
       g.beginPath(); [[38,4],[14,36],[29,36],[25,60],[50,26],[34,26]].forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fill();
+    });
+    desenhar('icone-onibus', g => {
+      g.beginPath(); g.roundRect(12, 8, 40, 42, 7); g.fill();
+      g.fillRect(16, 48, 8, 9); g.fillRect(40, 48, 8, 9);
+      g.globalCompositeOperation = 'destination-out';
+      g.fillRect(17, 16, 30, 16);
+      g.beginPath(); g.arc(20, 41, 3.2, 0, 7); g.arc(44, 41, 3.2, 0, 7); g.fill();
+      g.globalCompositeOperation = 'source-over';
     });
     desenhar('icone-ondas', g => {
       g.lineWidth = 7; g.lineCap = 'round';
@@ -508,6 +520,7 @@ window.MapaSP = (() => {
       map.setPaintProperty('alagamentos-pulso', 'circle-radius', 11 + f * 14);
       map.setPaintProperty('alagamentos-pulso', 'circle-stroke-opacity', 0.8 * (1 - f));
     }
+    if (camadas.onibus) OnibusSP.animar(Date.now());
     if (camadas.avioes && avioes.size && map.getSource('avioes')) desenharAvioes();
     if (camadas.linhas && map.getLayer('linhas-fluxo')) {
       const r = Math.floor(t / 55) % TRACOS.length, l = Math.floor(t / 220) % TRACOS.length;
@@ -524,6 +537,7 @@ window.MapaSP = (() => {
   function aplicarCamadas(mudou) {
     const grupos = {
       radar: () => ['radar-chuva'],
+      onibus: () => OnibusSP.CAMADAS,
       energia: () => ['energia', 'energia-icone', 'energia-rotulo'],
       alagamentos: () => ['alagamentos-cronicos', 'alagamentos-pulso', 'alagamentos', 'alagamentos-icone'],
       avioes: () => ['avioes', 'avioes-rastro', 'helis-rastro'],
@@ -541,6 +555,7 @@ window.MapaSP = (() => {
     if (mudou === 'predios' && camadas.predios && map) map.easeTo({ pitch: 55, zoom: Math.max(map.getZoom(), 14.6), duration: 1200 });
     if (mudou === 'avioes' && camadas.avioes) atualizarAvioes();
     if (mudou === 'noticias' && camadas.noticias) atualizarNoticias();
+    if (mudou === 'onibus' && camadas.onibus) OnibusSP.atualizar(true);
     if (mudou === 'energia' && camadas.energia) atualizarEnergia();
     if (mudou === 'alagamentos' && camadas.alagamentos) atualizarAlagamentos();
     if (mudou) { renderizarAtencao(); renderizarFontes(); }
@@ -655,7 +670,7 @@ window.MapaSP = (() => {
       if (hoverDistrito != null && map.getSource('distritos')) map.setFeatureState({ source: 'distritos', id: hoverDistrito }, { hover: false });
       hoverDistrito = null;
     });
-    ['linhas-traco', 'estacoes', 'avioes', 'noticias', 'linhas-aviso', 'energia', 'alagamentos', 'alagamentos-cronicos'].forEach(l => {
+    ['linhas-traco', 'estacoes', 'avioes', 'noticias', 'linhas-aviso', 'energia', 'alagamentos', 'alagamentos-cronicos', 'onibus', 'onibus-pontos', 'onibus-escolha-pontos'].forEach(l => {
       map.on('mouseenter', l, () => { map.getCanvas().style.cursor = 'pointer'; });
       map.on('mouseleave', l, () => { map.getCanvas().style.cursor = ''; });
     });
@@ -664,8 +679,9 @@ window.MapaSP = (() => {
       $('mapa-coord').textContent = `LAT ${lat.toFixed(4)} · LON ${lng.toFixed(4)}`;
     });
 
-    // um clique: avião > alagamento > aviso de linha > notícia > energia > estação > linha > ponto recorrente > distrito
+    // um clique: ônibus e seus pontos > avião > alagamento > aviso de linha > notícia > energia > estação > linha > ponto recorrente > distrito
     map.on('click', e => {
+      if (OnibusSP.clique(e)) return;
       const caixa = [[e.point.x - 8, e.point.y - 8], [e.point.x + 8, e.point.y + 8]];
       const camadasClicaveis = ['avioes', 'alagamentos', 'linhas-aviso', 'noticias', 'energia', 'estacoes', 'linhas-traco', 'alagamentos-cronicos', 'distritos-fill'].filter(l => map.getLayer(l) && map.getLayoutProperty(l, 'visibility') !== 'none');
       const fs = map.queryRenderedFeatures(caixa, { layers: camadasClicaveis });
@@ -722,6 +738,7 @@ window.MapaSP = (() => {
     painel.classList.toggle('recolhido', recolhido);
     // a aba aberta, clicada de novo, recolhe o painel
     const abas = [...document.querySelectorAll('.mapa-aba')];
+    if (!abas.some(b => b.dataset.aba === abaAtiva)) abaAtiva = 'linhas';
     const mostrarAba = () => abas.forEach(b => {
       const ativa = b.dataset.aba === abaAtiva;
       b.classList.toggle('ativa', ativa);
@@ -732,7 +749,7 @@ window.MapaSP = (() => {
       if (b.dataset.aba === abaAtiva) painel.classList.toggle('recolhido');
       else { abaAtiva = b.dataset.aba; painel.classList.remove('recolhido'); }
       mostrarAba();
-      try { localStorage.setItem(CHAVE_PAINEL, painel.classList.contains('recolhido') ? '1' : '0'); } catch (e) {}
+      try { localStorage.setItem(CHAVE_PAINEL, painel.classList.contains('recolhido') ? '1' : '0'); localStorage.setItem(CHAVE_ABA, abaAtiva); } catch (e) {}
     }));
     mostrarAba();
     document.querySelectorAll('.camada-btn').forEach(b => b.addEventListener('click', () => {
@@ -751,6 +768,7 @@ window.MapaSP = (() => {
     $('mapa-fontes').innerHTML = item('RADAR', fontes.radar) + item('METRÔ', fontes.metro) + item('CPTM', fontes.cptm)
       + (camadas.energia ? item('ENEL', fontes.energia) : '')
       + (camadas.alagamentos ? item(`CGE ${alagamentos.filter(a => a.ativo).length}`, fontes.alagamentos) : '')
+      + (camadas.onibus && OnibusSP.temPontos ? item(`ÔNIBUS ${OnibusSP.total}`, OnibusSP.fonte) : '')
       + (camadas.avioes ? item('AVIÕES' + nAvioes, fontes.avioes) : '')
       + (camadas.noticias ? item(`NOTÍCIAS ${nNot}`, fontes.noticias) : '');
   }
@@ -1150,6 +1168,9 @@ window.MapaSP = (() => {
       $('mapa-linhas-lista').innerHTML = '<div class="estado">Não foi possível carregar o mapa.</div>';
       return;
     }
+    OnibusSP.iniciar({ esc, css, hhmm, mapa: () => map, popup: abrirPopup, fontes: renderizarFontes, aviso: showToast,
+      ligada: () => camadas.onibus, visivel: mapaVisivel,
+      margens: () => window.innerWidth > 680 ? { top: 70, bottom: 120, left: 330, right: 60 } : { top: 240, bottom: 150, left: 30, right: 50 } });
     if (map.isStyleLoaded()) montarCamadas();
     renderizarPainelLinhas();
     aplicarCamadas();
