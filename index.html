@@ -29,13 +29,9 @@
 
       --bg-card:       #ffffff;
       --bg-item-hover: #f5f7f9;
-      --link-color:    var(--text-main);
       --bg-count:      #eef1f4;
-      --text-count:    var(--text-muted);
-      --shadow-card:   0 1px 2px rgba(15,20,25,0.04), 0 4px 16px rgba(15,20,25,0.04);
       /* categorias — variações terrosas, sem azul frio nem preto puro */
       --cat-transporte: #c1440e;
-      --cat-servicos:   #78854a;
       --cat-infra:      #8a6220;
       --chuva:          #4a7fb5;
       /* seções do acesso rápido */
@@ -44,8 +40,7 @@
       --sec-petroleo:   #2f7a78;
       /* layout */
       --gutter:   20px;
-      --gap:      14px;
-      --radius:   12px;
+      --topo:     52px;
     }
 
     body.dark-theme {
@@ -57,12 +52,8 @@
 
       --bg-card:       #1b232d;
       --bg-item-hover: #202a35;
-      --link-color:    var(--text-main);
       --bg-count:      #232c37;
-      --text-count:    var(--text-muted);
-      --shadow-card:   0 1px 2px rgba(0,0,0,0.2);
       --cat-transporte: #e8825a;
-      --cat-servicos:   #a3ac6e;
       --cat-infra:      #d1a355;
       --chuva:          #7fb0e0;
       --sec-ameixa:     #c597bd;
@@ -72,167 +63,44 @@
 
     /* ============================================================ BASE */
     *, *::before, *::after { box-sizing: border-box; }
-    body {
-      font-family: var(--font-sans);
-      background: var(--bg-body);
-      margin: 0;
-      color: var(--text-main);
-      transition: background-color 0.3s, color 0.3s;
-      min-height: 100vh;
-      overflow-x: hidden;
-    }
+    body { font-family: var(--font-sans); background: var(--bg-body); margin: 0; color: var(--text-main); min-height: 100vh; overflow-x: hidden; }
+    :is(button, a, input):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-    /* ============================================================ HEADER */
+    /* ============================================================ TOPO */
     header {
-      position: sticky; top: 0; z-index: 50;
-      background: color-mix(in srgb, var(--bg-body) 88%, transparent);
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
-      padding: 12px var(--gutter);
-      display: flex;
-      align-items: center;
-      gap: 16px;
-      border-bottom: 1px solid var(--border-color);
+      position: sticky; top: 0; z-index: 50; height: var(--topo);
+      display: flex; align-items: center; gap: 12px; padding: 0 var(--gutter);
+      background: var(--bg-body); border-bottom: 1px solid var(--border-color);
     }
-    .header-titulo { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-    header h1 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
+    header h1 { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap; }
     .header-data { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
     .header-data::first-letter { text-transform: uppercase; }
-
-    .header-monitor {
-      display: flex; align-items: center; gap: 6px;
-      font-size: 11px; color: var(--text-muted); flex: 1; justify-content: center; min-width: 0;
-    }
-    .monitor-dot { width: 7px; height: 7px; border-radius: 50%; background: #4ade80; flex-shrink: 0; box-shadow: 0 0 0 0 rgba(74,222,128,0.5); }
-    .monitor-dot.pulsando { animation: pulse-dot 1s ease-in-out infinite; }
-    .monitor-dot.carregando { background: #fbbf24; animation: pulse-dot 0.6s ease-in-out infinite; }
-    .monitor-dot.erro { background: #f87171; animation: none; }
+    .header-monitor { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-muted); white-space: nowrap; margin-right: auto; }
+    .monitor-dot { width: 7px; height: 7px; border-radius: 50%; background: #4ade80; flex-shrink: 0; }
+    .monitor-dot.pulsando { animation: pulse-dot 1.6s ease-in-out infinite; }
+    .monitor-dot.carregando { background: #fbbf24; }
     @keyframes pulse-dot {
       0%   { box-shadow: 0 0 0 0 rgba(74,222,128,0.5); }
       70%  { box-shadow: 0 0 0 6px rgba(74,222,128,0); }
       100% { box-shadow: 0 0 0 0 rgba(74,222,128,0); }
     }
-    .monitor-status { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .monitor-sep    { opacity: 0.3; }
-    .monitor-countdown { font-variant-numeric: tabular-nums; letter-spacing: 0.02em; white-space: nowrap; }
-
-    .header-actions { display: flex; align-items: center; gap: 8px; }
-    .btn-header {
-      background: transparent; border: 1px solid var(--border-color); color: var(--text-main);
-      height: 30px; min-width: 30px; padding: 0 11px; border-radius: 8px;
-      cursor: pointer; font-size: 12px; font-family: inherit; line-height: 1;
-      transition: background 0.2s, border-color 0.2s;
-      display: inline-flex; align-items: center; justify-content: center;
-    }
+    .resumo-tempo { display: flex; align-items: center; gap: 14px; min-width: 0; height: 34px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--text-muted); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
+    .resumo-tempo:hover { background: var(--bg-item-hover); }
+    .resumo-tempo strong { color: var(--text-main); font-size: 14px; font-variant-numeric: tabular-nums; }
+    .resumo-tempo i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
+    .btn-header { flex-shrink: 0; width: 34px; height: 34px; border: 1px solid var(--border-color); border-radius: 8px; background: transparent; color: var(--text-main); font: inherit; font-size: 15px; line-height: 1; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+    .btn-header + .btn-header { margin-left: -4px; }
     .btn-header:hover { background: var(--bg-item-hover); }
-    #btn-refresh-all { padding: 0; font-size: 14px; }
-    #btn-refresh-all.girando { animation: girar 0.8s linear; }
-    .btn-header.notif-ativo { border-color: var(--accent); color: var(--accent); }
-    .btn-header.notif-negado { opacity: 0.4; cursor: not-allowed; }
+    .btn-header.girando { animation: girar 0.8s linear; }
     @keyframes girar { to { transform: rotate(360deg); } }
 
-    /* ============================================================ TOGGLE BAR */
-    .toggle-bar { padding: 12px var(--gutter) 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-    .toggle-bar label { font-size: 11px; font-weight: 600; color: var(--text-muted); white-space: nowrap; margin-right: 2px; }
-    .toggle-col-btn { display: inline-flex; align-items: center; font-size: 11px; padding: 4px 11px; border-radius: 999px; border: 1px solid var(--border-color); background: transparent; color: var(--text-muted); cursor: pointer; transition: background 0.15s, color 0.15s, border-color 0.15s; user-select: none; font-family: inherit; font-weight: 500; white-space: nowrap; flex-shrink: 0; }
-    .toggle-col-btn:hover { color: var(--text-main); }
-    .toggle-col-btn.ativo { border-color: transparent; }
-    .toggle-col-btn.ativo.tipo-transporte { background: color-mix(in srgb, var(--cat-transporte) 16%, transparent); color: var(--cat-transporte); }
-    .toggle-col-btn.ativo.tipo-servicos   { background: color-mix(in srgb, var(--cat-servicos) 16%, transparent); color: var(--cat-servicos); }
-    .toggle-col-btn.ativo.tipo-infra      { background: color-mix(in srgb, var(--cat-infra) 16%, transparent); color: var(--cat-infra); }
-
-    /* ============================================================ BENTO */
-    .bento { padding: var(--gap) var(--gutter) 32px; display: flex; flex-direction: column; gap: var(--gap); max-width: 1600px; margin: 0 auto; }
-
-    .bento-topo {
-      display: grid;
-      gap: var(--gap);
-      grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
-      grid-template-areas: "clima ar semana";
-    }
-    #col-clima  { grid-area: clima; }
-    #col-ar     { grid-area: ar; }
-    #col-semana { grid-area: semana; }
-    .bento-topo:has(#col-clima.col-oculta) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "ar"; }
-    .bento-topo:has(#col-ar.col-oculta)    { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); grid-template-areas: "clima semana"; }
-
-    .bento-feeds { display: grid; gap: var(--gap); grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
-    .bento-feeds .card-body { max-height: 440px; }
-
-    /* ============================================================ CARD */
-    .card {
-      background: var(--bg-card);
-      border: 1px solid var(--border-color);
-      border-radius: var(--radius);
-      box-shadow: var(--shadow-card);
-      overflow: hidden;
-      display: flex;
-      flex-direction: column;
-      min-width: 0;
-      transition: background-color 0.3s;
-    }
-    .card.col-oculta { display: none; }
-    .card.atualizando .card-body { opacity: 0.5; transition: opacity 0.3s; }
-
-    .card-header { padding: 12px 14px 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .card-header h2 { margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); display: flex; align-items: center; gap: 8px; }
-    .card-header h2::before { content: ''; width: 3px; height: 13px; border-radius: 2px; background: var(--cat, var(--text-muted)); }
-    .card.tipo-transporte { --cat: var(--cat-transporte); }
-    .card.tipo-servicos   { --cat: var(--cat-servicos); }
-    .card.tipo-infra      { --cat: var(--cat-infra); }
-    .card-acoes { display: flex; align-items: center; gap: 4px; }
-    .card-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: var(--border-color) transparent; }
-    .card-fonte { font-size: 10px; color: var(--text-muted); text-decoration: none; }
-    .card-fonte:hover { color: var(--accent); }
-
-    .card-link-vivo { font-size: 11px; font-weight: 600; color: var(--cat, var(--accent)); text-decoration: none; padding: 3px 8px; border-radius: 999px; background: color-mix(in srgb, var(--cat, var(--accent)) 12%, transparent); white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
-    .card-link-vivo::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #ef4444; }
-    .card-link-vivo:hover { background: color-mix(in srgb, var(--cat, var(--accent)) 22%, transparent); }
-
-    .coluna-count { font-size: 10px; background: var(--bg-count); color: var(--text-count); padding: 2px 7px; border-radius: 20px; font-weight: 700; }
-    .col-status-icon { font-size: 10px; opacity: 0.7; letter-spacing: 0; }
-
-    .btn-col-refresh, .btn-marcar-lidos { background: none; border: none; color: var(--text-muted); font-size: 13px; cursor: pointer; padding: 0 3px; border-radius: 3px; line-height: 1; opacity: 0; transition: opacity 0.2s, color 0.15s; }
-    .card-header:hover .btn-col-refresh,
-    .card-header:hover .btn-marcar-lidos { opacity: 0.7; }
-    .btn-col-refresh:hover, .btn-marcar-lidos:hover { opacity: 1 !important; color: var(--accent); }
-    .btn-col-refresh.girando { animation: girar 0.7s linear; }
-
-    /* ============================================================ ITEMS (feeds) */
-    .item { padding: 10px 14px; border-top: 1px solid var(--border-color); transition: background 0.12s; position: relative; }
-    .item:hover { background: var(--bg-item-hover); }
-    .item a { font-weight: 600; color: var(--link-color); text-decoration: none; font-size: 13px; display: block; margin-bottom: 3px; line-height: 1.4; padding-right: 20px; }
-    .item a:hover { text-decoration: underline; }
-    .item img { width: 100%; border-radius: 6px; margin-bottom: 6px; }
-    .item .data  { font-size: 11px; color: var(--text-muted); }
-    .item .fonte { font-size: 11px; color: var(--text-muted); margin-top: 2px; opacity: 0.8; }
-
-    .item-lido { opacity: 0.6; }
-    .item-lido > a { font-weight: 500 !important; }
-
-
-
-    .badge-novo { display: inline-block; background: #22c55e; color: #fff; font-size: 9px; font-weight: 700; padding: 1px 5px; border-radius: 10px; margin-left: 5px; }
-    .badge-nao-lido { display: inline-block; background: var(--accent); color: #fff; font-size: 9px; font-weight: 700; padding: 1px 6px; border-radius: 10px; }
-
-    .cache-aviso { background: var(--bg-item-hover); border-top: 1px solid var(--border-color); padding: 6px 14px; font-size: 11px; color: var(--text-muted); }
-
-    /* Lista de links de fallback dentro dos feeds */
-    .painel-card { display: block; padding: 10px 14px; border-top: 1px solid var(--border-color); text-decoration: none; color: var(--text-main); transition: background 0.12s; }
-    .painel-card:hover { background: var(--bg-item-hover); }
-    .painel-card-titulo { font-size: 13px; font-weight: 700; color: var(--link-color); margin-bottom: 2px; }
-    .painel-card-desc   { font-size: 11px; color: var(--text-muted); line-height: 1.4; }
-    .painel-card-tag    { display: inline-block; font-size: 9px; font-weight: 700; padding: 1px 6px; border-radius: 10px; margin-top: 4px; color: #fff; background: var(--cat, var(--accent)); letter-spacing: 0.04em; }
-
-    /* ============================================================ CLIMA AGORA */
-    .clima-agora { padding: 2px 16px 10px; display: flex; align-items: center; gap: 14px; }
-    .clima-agora-emoji { font-size: 52px; line-height: 1; }
-    .clima-agora-temp { font-size: 56px; font-weight: 700; letter-spacing: -0.04em; line-height: 1; font-variant-numeric: tabular-nums; }
-    .clima-agora-temp sup { font-size: 24px; font-weight: 600; vertical-align: top; position: relative; top: 6px; margin-left: 2px; color: var(--text-muted); }
-    .clima-agora-info { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--text-muted); min-width: 0; }
-    .clima-agora-info strong { color: var(--text-main); font-size: 15px; font-weight: 600; }
-    /* SVG esticado na largura com altura fixa; rótulos em HTML para não escalarem com o card */
-    .clima-horas { position: relative; height: 112px; margin: 4px 14px 14px; }
+    /* ============================================================ ABAIXO DO MAPA: tempo e acesso rápido */
+    .extras { max-width: 1600px; margin: 0 auto; padding: 14px var(--gutter) 28px; scroll-margin-top: var(--topo); }
+    .extras h2 { margin: 0 0 10px; font-size: 12px; font-weight: 700; color: var(--text-muted); }
+    .extras-tempo { display: grid; gap: 36px; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 220px; }
+    .extras-tempo .estado { padding: 12px 0; text-align: left; }
+    /* SVG esticado na largura com altura fixa; rótulos em HTML para não escalarem junto */
+    .clima-horas { position: relative; height: 112px; }
     .clima-horas svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
     .clima-horas .h-linha { fill: none; stroke: var(--cat-infra); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
     .clima-horas .h-chuva { fill: var(--chuva); }
@@ -241,311 +109,162 @@
     .h-temp  { font-size: 11px; font-weight: 600; }
     .h-pct   { font-size: 9px; color: var(--chuva); }
     .h-hora  { font-size: 10px; color: var(--text-muted); transform: translate(-50%, 0); }
-    .h-ponto { position: absolute; width: 7px; height: 7px; border-radius: 50%; background: var(--bg-card); border: 1.5px solid var(--cat-infra); transform: translate(-50%, -50%); }
+    .h-ponto { position: absolute; width: 7px; height: 7px; border-radius: 50%; background: var(--bg-body); border: 1.5px solid var(--cat-infra); transform: translate(-50%, -50%); }
+    .dias { display: flex; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--border-color) transparent; }
+    .dia { flex: 1 0 14.28%; min-width: 48px; display: flex; flex-direction: column; align-items: center; gap: 3px; padding-bottom: 8px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+    .dia strong { color: var(--text-main); }
+    .dia b { font-weight: 600; text-transform: capitalize; }
+    .dia-emoji { font-size: 19px; line-height: 1.2; }
+    .dia small { font-size: 10px; color: var(--chuva); }
+    .ar-agora { display: flex; align-items: baseline; gap: 8px; font-size: 14px; font-weight: 600; }
+    .ar-agora strong { font-size: 28px; line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+    .aqi-medidor { position: relative; display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; margin: 10px 0 8px; }
+    .aqi-medidor span { height: 5px; border-radius: 2px; }
+    .aqi-marcador { position: absolute; top: -4px; width: 4px; height: 13px; border-radius: 2px; background: var(--text-main); border: 1px solid var(--bg-body); transform: translateX(-50%); }
+    .ar-poluentes { font-size: 11px; line-height: 1.5; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 
-    /* ============================================================ SEMANA */
-    .semana-lista { padding: 0 14px 10px; }
-    .semana-dia { display: grid; grid-template-columns: 3.4em 1.7em 2.2em minmax(20px, 1fr) 2.2em; align-items: center; gap: 6px; font-size: 12px; padding: 5px 0; border-top: 1px solid var(--border-color); }
-    .semana-dia:first-child { border-top: none; }
-    .semana-nome { font-weight: 600; text-transform: capitalize; }
-    .semana-emoji { font-size: 15px; text-align: center; }
-    .semana-min { color: var(--text-muted); text-align: right; font-variant-numeric: tabular-nums; }
-    .semana-max { font-weight: 600; font-variant-numeric: tabular-nums; }
-    .semana-trilho { height: 5px; border-radius: 3px; background: var(--bg-count); position: relative; }
-    .semana-faixa { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: linear-gradient(90deg, var(--chuva), var(--cat-infra), var(--cat-transporte)); }
-    .semana-mais { padding: 0 14px 12px; }
-    .semana-mais summary { font-size: 11px; color: var(--text-muted); cursor: pointer; padding: 4px 0; }
-    .semana-mais summary:hover { color: var(--accent); }
-    .semana-mais .semana-lista { padding: 0; }
+    .acesso { border-top: 1px solid var(--border-color); margin-top: 16px; padding-top: 14px; display: grid; gap: 8px; }
+    .acesso-secao { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; align-items: baseline; }
+    .acesso-secao h2 { margin: 0; color: var(--cat); }
+    .sec-transito  { --cat: var(--cat-transporte); }
+    .sec-publico   { --cat: var(--sec-ameixa); }
+    .sec-rodovias  { --cat: var(--sec-ocre); }
+    .sec-agua      { --cat: var(--sec-petroleo); }
+    .atalhos { display: flex; flex-wrap: wrap; gap: 6px; }
+    .atalho { font-size: 12px; font-weight: 500; line-height: 1.3; padding: 5px 11px; border-radius: 999px; text-decoration: none; color: var(--text-main); background: color-mix(in srgb, var(--cat) 11%, var(--bg-body)); }
+    .atalho:hover { background: color-mix(in srgb, var(--cat) 24%, var(--bg-body)); }
 
-    /* ============================================================ QUALIDADE DO AR */
-    .aqi-topo { padding: 2px 16px 10px; }
-    .aqi-numero { font-size: 44px; font-weight: 700; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; }
-    .aqi-rotulo { font-size: 14px; font-weight: 600; margin-top: 4px; }
-    .aqi-escala { font-size: 10px; color: var(--text-muted); }
-    .aqi-medidor { position: relative; display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; margin: 12px 16px 4px; }
-    .aqi-medidor span { height: 6px; border-radius: 2px; }
-    .aqi-marcador { position: absolute; top: -4px; width: 4px; height: 14px; border-radius: 2px; background: var(--text-main); border: 1px solid var(--bg-card); transform: translateX(-50%); }
-    .aqi-poluentes { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--border-color); border-top: 1px solid var(--border-color); margin-top: 12px; }
-    .aqi-poluente { background: var(--bg-card); padding: 8px 12px; }
-    .aqi-poluente-nome { font-size: 10px; color: var(--text-muted); font-weight: 600; }
-    .aqi-poluente-valor { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
-    .aqi-poluente-valor small { font-size: 9px; font-weight: 500; color: var(--text-muted); margin-left: 2px; }
-
-    /* ============================================================ ACESSO RÁPIDO */
-    .acesso-secoes { padding: 2px 14px 16px; display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
-    .acesso-secao h3 { margin: 0 0 8px; font-size: 11px; font-weight: 700; color: var(--cat); letter-spacing: 0.04em; text-transform: uppercase; }
-    /* cada seção com um matiz próprio dentro da paleta terrosa */
-    .acesso-secao.sec-transito  { --cat: var(--cat-transporte); }
-    .acesso-secao.sec-publico   { --cat: var(--sec-ameixa); }
-    .acesso-secao.sec-rodovias  { --cat: var(--sec-ocre); }
-    .acesso-secao.sec-agua      { --cat: var(--sec-petroleo); }
-    .acesso-tiles { display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
-    .atalho {
-      display: flex; flex-direction: column; justify-content: space-between; gap: 4px;
-      padding: 9px 11px; border-radius: 8px; min-height: 58px;
-      background: color-mix(in srgb, var(--cat) 11%, var(--bg-card));
-      border: 1px solid color-mix(in srgb, var(--cat) 24%, var(--border-color));
-      border-left: 3px solid var(--cat);
-      text-decoration: none; color: var(--text-main);
-      transition: background 0.15s, border-color 0.15s, transform 0.15s;
-    }
-    .atalho:hover { background: color-mix(in srgb, var(--cat) 20%, var(--bg-card)); border-color: color-mix(in srgb, var(--cat) 45%, var(--border-color)); border-left-color: var(--cat); transform: translateY(-1px); }
-    .atalho-nome { font-size: 12.5px; font-weight: 600; line-height: 1.3; }
-    .atalho-tag { font-size: 10px; color: var(--cat); font-weight: 600; }
-
-    /* ============================================================ ESTADO */
     .estado { padding: 20px 16px; font-size: 13px; color: var(--text-muted); text-align: center; }
     .estado a { color: var(--accent); }
 
-    /* ============================================================ TOAST */
-    .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(10px); background: #0f1419; color: #ffffff; padding: 8px 18px; border-radius: 6px; font-size: 12px; opacity: 0; pointer-events: none; transition: opacity 0.25s, transform 0.25s; z-index: 9999; white-space: nowrap; box-shadow: 0 4px 12px rgba(0,0,0,0.2); }
+    .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(10px); background: #0f1419; color: #ffffff; padding: 8px 18px; border-radius: 6px; font-size: 12px; opacity: 0; pointer-events: none; transition: opacity 0.25s, transform 0.25s; z-index: 9999; width: max-content; max-width: calc(100vw - 32px); box-shadow: 0 4px 12px rgba(0,0,0,0.2); }
     body.dark-theme .toast { background: #e6edf3; color: #151b23; }
     .toast.visivel { opacity: 1; transform: translateX(-50%) translateY(0); }
 
-    /* ============================================================
-       TOUCH — controles que só apareciam no :hover ficam visíveis
-       em qualquer dispositivo sem mouse (celular, tablet)
-    ============================================================ */
-    @media (hover: none) {
-      .btn-col-refresh,
-      .btn-marcar-lidos { opacity: 0.55; }
-    }
-
-    /* ============================================================ TABLET */
     @media (max-width: 1100px) {
-      .bento-topo {
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-        grid-template-areas:
-          "clima  clima"
-          "ar     semana";
-      }
-      .bento-topo:has(#col-ar.col-oculta) { grid-template-areas: "clima clima" "semana semana"; }
+      .header-data { display: none; }
+      .extras-tempo { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px 32px; }
+      .extras-tempo > :first-child { grid-column: 1 / -1; }
     }
 
     /* ============================================================
-       MOBILE — uma coluna rolável
+       CELULAR — o mapa em cima, o painel da aba no meio e as abas embaixo.
+       "Mais" (tempo e acesso rápido) cobre o mapa. O resto está em mapa.css.
     ============================================================ */
     @media (max-width: 680px) {
-      :root { --gutter: 16px; --gap: 12px; }
-      header { padding: 10px var(--gutter); flex-wrap: wrap; row-gap: 6px; }
-      .header-titulo { flex: 1 1 auto; }
-      header h1 { font-size: 16px; }
-      .header-monitor { order: 3; flex: 1 1 100%; justify-content: flex-start; }
-      .monitor-status, .monitor-sep { display: none; }
-      .btn-header { height: 32px; min-width: 32px; padding: 0 9px; }
-
-      .toggle-bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 calc(var(--gutter) * -1); padding-left: calc(var(--gutter) * 2); padding-right: calc(var(--gutter) * 2); }
-      .toggle-bar::-webkit-scrollbar { display: none; }
-
-      /* flex em vez de grid: cards ocultos somem sem deixar lacunas */
-      .bento-topo,
-      .bento-topo:has(#col-clima.col-oculta),
-      .bento-topo:has(#col-ar.col-oculta) { display: flex; flex-direction: column; }
-      #col-clima  { order: 1; }
-      #col-ar     { order: 2; }
-      #col-semana { order: 3; }
-
-      .bento-feeds { grid-template-columns: minmax(0, 1fr); }
-      .bento-feeds .card-body { max-height: 60vh; }
-
-      .clima-agora-temp { font-size: 48px; }
-      .clima-agora-emoji { font-size: 44px; }
-      .acesso-secoes { grid-template-columns: minmax(0, 1fr); }
+      :root { --gutter: 14px; --topo: 48px; --abas: 58px; }
+      body { overflow: hidden; }
+      header { gap: 8px; }
+      .header-monitor { display: none; }
+      header h1 { margin-right: auto; font-size: 16px; }
+      .resumo-tempo { padding: 0 6px; gap: 10px; }
+      .so-largo { display: none; }
+      .btn-header { width: 36px; height: 36px; }
+      .extras { display: none; position: fixed; z-index: 40; inset: var(--topo) 0 var(--abas); margin: 0; overflow-y: auto; background: var(--bg-body); }
+      body[data-aba="mais"] .extras { display: block; }
+      .extras-tempo { grid-template-columns: minmax(0, 1fr); gap: 22px; }
+      .acesso { gap: 18px; }
+      .acesso-secao { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+      .atalhos { gap: 8px; }
+      .atalho { font-size: 13px; padding: 9px 14px; }
+      .toast { bottom: calc(var(--abas) + 14px); }
     }
   </style>
 </head>
 <body>
 
   <header>
-    <div class="header-titulo">
-      <h1>Monitor SP</h1>
-      <span class="header-data" id="header-data"></span>
-    </div>
+    <h1>Monitor SP</h1>
+    <span class="header-data" id="header-data"></span>
     <div class="header-monitor">
       <span class="monitor-dot" id="monitor-dot"></span>
-      <span class="monitor-status" id="monitor-status">Inicializando...</span>
-      <span class="monitor-sep">·</span>
-      <span class="monitor-countdown" id="monitor-countdown"></span>
+      <span id="monitor-status">carregando…</span>
     </div>
-    <div class="header-actions">
-      <button id="btn-refresh-all" class="btn-header" onclick="refreshManual()" title="Atualizar tudo agora (R)">↻</button>
-      <button id="btn-notif" class="btn-header" onclick="toggleNotificacoes()" title="Ativar notificações">Notif</button>
-      <button id="theme-toggle" class="btn-header">Escuro</button>
-    </div>
+    <button class="resumo-tempo" id="resumo-tempo" title="Ver o tempo das próximas horas e dias"><span id="resumo-clima"></span><span id="resumo-ar"></span></button>
+    <button id="btn-refresh-all" class="btn-header" onclick="refreshManual()" title="Atualizar tudo agora (R)" aria-label="Atualizar tudo agora">↻</button>
+    <button id="theme-toggle" class="btn-header"></button>
   </header>
 
-  <div class="toggle-bar" id="toggle-bar">
-    <label>Painéis:</label>
-    <button class="toggle-col-btn tipo-transporte ativo" data-col="col-mapa"      onclick="toggleColuna(this)">Mapa ao vivo</button>
-    <button class="toggle-col-btn tipo-servicos ativo"   data-col="col-clima"     onclick="toggleColuna(this)">Clima</button>
-    <button class="toggle-col-btn tipo-servicos ativo"   data-col="col-ar"        onclick="toggleColuna(this)">Qualidade do ar</button>
-    <button class="toggle-col-btn tipo-transporte ativo" data-col="col-trens"     onclick="toggleColuna(this)">Trens & Metrô</button>
-    <button class="toggle-col-btn tipo-transporte ativo" data-col="col-sptrans"   onclick="toggleColuna(this)">SPTrans</button>
-    <button class="toggle-col-btn tipo-infra ativo"      data-col="col-acesso"    onclick="toggleColuna(this)">Acesso rápido</button>
-  </div>
+  <main>
+    <!-- MAPA AO VIVO (mapa.js) -->
+    <section class="mapa-area" id="mapa-area">
+      <div id="mapa" role="region" aria-label="Mapa de São Paulo com radar de chuva, linhas de metrô e trem, falta de energia e alagamentos"></div>
 
-  <main class="bento">
-
-    <section class="bento-mapa">
-      <!-- MAPA AO VIVO (mapa.js) -->
-      <article class="card tipo-transporte" id="col-mapa" data-painel="col-mapa">
-        <div class="card-header">
-          <h2>São Paulo agora <span class="mapa-ao-vivo">ao vivo</span></h2>
-          <div class="card-acoes">
-            <a class="card-fonte" href="https://www.metro.sp.gov.br/" target="_blank" rel="noopener">Metrô · CPTM · RainViewer · SPTrans · Enel · CGE · adsb.lol · Reader · OpenStreetMap</a>
-          </div>
+      <div class="mapa-painel mapa-linhas" id="mapa-linhas">
+        <div class="mapa-abas">
+          <button class="mapa-aba" data-aba="linhas" aria-controls="aba-linhas" title="Situação das linhas (clique de novo para recolher)">Linhas <span class="mapa-resumo" id="mapa-resumo"></span></button>
+          <button class="mapa-aba" data-aba="atencao" aria-controls="aba-atencao" title="O que está fora do normal agora">Atenção <span class="aba-selo" id="mapa-atencao-selo">…</span></button>
+          <button class="mapa-aba" data-aba="onibus" aria-controls="aba-onibus" title="Previsão de chegada nos seus pontos">Ônibus</button>
+          <button class="mapa-aba so-celular" data-aba="mapa">Mapa</button>
+          <button class="mapa-aba so-celular" data-aba="mais" aria-controls="extras">Mais</button>
         </div>
-        <div class="card-body">
-          <div id="mapa" role="region" aria-label="Mapa de São Paulo com radar de chuva, linhas de metrô e trem, falta de energia e alagamentos"></div>
-
-          <div class="mapa-painel mapa-linhas" id="mapa-linhas">
-            <div class="mapa-abas">
-              <button class="mapa-aba" data-aba="linhas" aria-controls="aba-linhas" title="Situação das linhas (clique de novo para recolher)">Linhas <span class="mapa-resumo" id="mapa-resumo"></span></button>
-              <button class="mapa-aba" data-aba="atencao" aria-controls="aba-atencao" title="O que está fora do normal agora">Atenção <span class="aba-selo" id="mapa-atencao-selo">…</span></button>
-              <button class="mapa-aba" data-aba="onibus" aria-controls="aba-onibus" title="Previsão de chegada nos seus pontos">Ônibus</button>
-            </div>
-            <div class="mapa-aba-corpo" id="aba-linhas">
-              <div class="mapa-linhas-lista" id="mapa-linhas-lista"><div class="estado">Carregando...</div></div>
-              <div class="mapa-linhas-nota">Status oficial do Metrô (1–5, 15, 17) e da CPTM (10). As concessionárias das linhas 7–9 e 11–13 não publicam status aberto.</div>
-            </div>
-            <div class="mapa-aba-corpo" id="aba-onibus" hidden>
-              <div class="mapa-linhas-lista" id="onibus-painel"><div class="estado">Carregando...</div></div>
-            </div>
-            <div class="mapa-aba-corpo" id="aba-atencao" hidden>
-              <div class="mapa-linhas-lista" id="mapa-atencao-lista"><div class="estado">Carregando...</div></div>
-              <div class="mapa-linhas-nota">Linhas com problema e distritos com 200 ou mais clientes sem luz (Enel), alagamento ativo (CGE) ou chuva de moderada para cima (radar).</div>
-            </div>
-          </div>
-
-          <div class="mapa-painel mapa-camadas" role="group" aria-label="Camadas do mapa">
-            <button class="camada-btn" data-camada="radar">Radar de chuva</button>
-            <button class="camada-btn" data-camada="linhas">Metrô e trens</button>
-            <button class="camada-btn" data-camada="onibus">Ônibus</button>
-            <button class="camada-btn" data-camada="energia">Energia</button>
-            <button class="camada-btn" data-camada="alagamentos">Alagamentos</button>
-            <button class="camada-btn" data-camada="avioes">Aviões</button>
-            <button class="camada-btn" data-camada="noticias">Notícias</button>
-            <button class="camada-btn" data-camada="distritos">Distritos</button>
-            <button class="camada-btn" data-camada="predios">Prédios 3D</button>
-          </div>
-
-          <div class="mapa-painel mapa-radar" id="mapa-radar">
-            <button class="radar-play" id="radar-play" title="Pausar animação">❚❚</button>
-            <div class="radar-meio">
-              <input type="range" class="radar-slider" id="radar-slider" min="0" max="0" step="0.05" value="0" aria-label="Momento do radar">
-              <div class="radar-legenda" id="radar-legenda"></div>
-            </div>
-            <div class="radar-hora" id="radar-hora">--:--</div>
-            <div class="radar-frase" id="radar-frase">Carregando o radar…</div>
-          </div>
-
-          <div class="mapa-painel mapa-rodape">
-            <span class="mapa-fontes" id="mapa-fontes"></span>
-            <span class="mapa-coord" id="mapa-coord">LAT -23.5505 · LON -46.6333</span>
-          </div>
+        <div class="mapa-aba-corpo" id="aba-linhas">
+          <div class="mapa-linhas-lista" id="mapa-linhas-lista"><div class="estado">Carregando...</div></div>
+          <div class="mapa-linhas-nota">Status oficial do Metrô (1–5, 15, 17) e da CPTM (10). As concessionárias das linhas 7–9 e 11–13 não publicam status aberto.</div>
         </div>
-      </article>
+        <div class="mapa-aba-corpo" id="aba-onibus" hidden>
+          <div class="mapa-linhas-lista" id="onibus-painel"><div class="estado">Carregando...</div></div>
+        </div>
+        <div class="mapa-aba-corpo" id="aba-atencao" hidden>
+          <div class="mapa-linhas-lista" id="mapa-atencao-lista"><div class="estado">Carregando...</div></div>
+          <div class="mapa-linhas-nota">Linhas com problema e distritos com 200 ou mais clientes sem luz (Enel), alagamento ativo (CGE) ou chuva de moderada para cima (radar).</div>
+        </div>
+      </div>
+
+      <div class="mapa-painel mapa-camadas" role="group" aria-label="Camadas do mapa">
+        <button class="camada-btn" data-camada="radar">Radar de chuva</button>
+        <button class="camada-btn" data-camada="linhas">Metrô e trens</button>
+        <button class="camada-btn" data-camada="onibus">Ônibus</button>
+        <button class="camada-btn" data-camada="energia">Energia</button>
+        <button class="camada-btn" data-camada="alagamentos">Alagamentos</button>
+        <button class="camada-btn" data-camada="avioes">Aviões</button>
+        <button class="camada-btn" data-camada="noticias">Notícias</button>
+        <button class="camada-btn" data-camada="distritos">Distritos</button>
+      </div>
+
+      <div class="mapa-painel mapa-radar" id="mapa-radar">
+        <button class="radar-play" id="radar-play" title="Pausar animação">❚❚</button>
+        <div class="radar-meio">
+          <input type="range" class="radar-slider" id="radar-slider" min="0" max="0" step="0.05" value="0" aria-label="Momento do radar">
+          <div class="radar-legenda" id="radar-legenda"></div>
+        </div>
+        <div class="radar-hora" id="radar-hora">--:--</div>
+        <div class="radar-frase" id="radar-frase">Carregando o radar…</div>
+      </div>
+
+      <div class="mapa-painel mapa-rodape">
+        <span class="mapa-fontes" id="mapa-fontes"></span>
+        <span class="mapa-coord" id="mapa-coord">LAT -23.5505 · LON -46.6333</span>
+      </div>
     </section>
 
-    <section class="bento-topo">
-      <!-- CLIMA AGORA + PRÓXIMAS HORAS -->
-      <article class="card tipo-servicos" id="col-clima" data-painel="col-clima">
-        <div class="card-header">
-          <h2>Agora em São Paulo <span class="col-status-icon" id="status-col-clima"></span></h2>
-          <div class="card-acoes">
-            <button class="btn-col-refresh" id="refresh-col-clima" onclick="refreshColuna('col-clima')" title="Atualizar">↻</button>
-            <a class="card-fonte" href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>
-          </div>
-        </div>
-        <div class="card-body" id="clima-container"><div class="estado">Carregando...</div></div>
-      </article>
-
-      <!-- QUALIDADE DO AR -->
-      <article class="card tipo-servicos" id="col-ar" data-painel="col-ar">
-        <div class="card-header">
-          <h2>Ar <span class="col-status-icon" id="status-col-ar"></span></h2>
-          <div class="card-acoes">
-            <button class="btn-col-refresh" id="refresh-col-ar" onclick="refreshColuna('col-ar')" title="Atualizar">↻</button>
-            <a class="card-fonte" href="https://cetesb.sp.gov.br/ar/qualar/" target="_blank" rel="noopener">CETESB</a>
-          </div>
-        </div>
-        <div class="card-body" id="ar-container"><div class="estado">Carregando...</div></div>
-      </article>
-
-      <!-- SEMANA (preenchido por carregarClima) -->
-      <article class="card tipo-servicos" id="col-semana" data-painel="col-clima">
-        <div class="card-header"><h2>Próximos dias</h2></div>
-        <div class="card-body" id="semana-container"><div class="estado">Carregando...</div></div>
-      </article>
+    <section class="extras" id="extras">
+      <div class="extras-tempo">
+        <div><h2>Próximas 12 horas</h2><div id="clima-container"><div class="estado">Carregando…</div></div></div>
+        <div><h2>Próximos dias</h2><div id="semana-container"><div class="estado">Carregando…</div></div></div>
+        <div><h2>Qualidade do ar</h2><div id="ar-container"><div class="estado">Carregando…</div></div></div>
+      </div>
+      <div class="acesso" id="acesso-container"></div>
     </section>
-
-    <section class="bento-feeds">
-      <!-- TRENS & METRÔ -->
-      <article class="card tipo-transporte" id="col-trens" data-painel="col-trens">
-        <div class="card-header">
-          <h2>Trens & Metrô <span class="col-status-icon" id="status-col-trens"></span></h2>
-          <div class="card-acoes">
-            <button class="btn-col-refresh" id="refresh-col-trens" onclick="refreshColuna('col-trens')" title="Atualizar">↻</button>
-            <button class="btn-marcar-lidos" onclick="marcarTodosLidos('col-trens')" title="Marcar todos como lidos">✓</button>
-            <span class="badge-nao-lido" id="nao-lidos-col-trens" style="display:none"></span>
-            <a class="card-link-vivo" href="https://www.diretodostrens.com.br/" target="_blank" rel="noopener" title="Situação em tempo real das linhas de metrô e CPTM">Status ao vivo</a>
-          </div>
-        </div>
-        <div class="card-body" id="trens-container"><div class="estado">Carregando...</div></div>
-      </article>
-
-      <!-- SPTRANS — ÔNIBUS -->
-      <article class="card tipo-transporte" id="col-sptrans" data-painel="col-sptrans">
-        <div class="card-header">
-          <h2>SPTrans <span class="col-status-icon" id="status-col-sptrans"></span></h2>
-          <div class="card-acoes">
-            <button class="btn-col-refresh" id="refresh-col-sptrans" onclick="refreshColuna('col-sptrans')" title="Atualizar">↻</button>
-            <button class="btn-marcar-lidos" onclick="marcarTodosLidos('col-sptrans')" title="Marcar todos como lidos">✓</button>
-            <span class="badge-nao-lido" id="nao-lidos-col-sptrans" style="display:none"></span>
-            <a class="card-link-vivo" href="https://olhovivo.sptrans.com.br/#sp?cat=DeOlhoNaVia" target="_blank" rel="noopener" title="Posição dos ônibus em tempo real">OlhoVivo</a>
-          </div>
-        </div>
-        <div class="card-body" id="sptrans-container"><div class="estado">Carregando...</div></div>
-      </article>
-
-    </section>
-
-    <!-- ACESSO RÁPIDO -->
-    <article class="card tipo-infra" id="col-acesso" data-painel="col-acesso">
-      <div class="card-header"><h2>Acesso rápido</h2></div>
-      <div id="acesso-container"></div>
-    </article>
-
   </main>
 
   <div class="toast" id="toast"></div>
 
   <script>
-    // ==============================
-    // CONFIGURAÇÕES
-    // ==============================
     const PROXY = "https://script.google.com/macros/s/AKfycbyV2j9g8KfbdoUKz5O16n6G7EWsoluJ1H3oFwnngugt_MQ_03Wfa52wV-EnEpUzIzqp/exec";
 
-    const NOME_COL = {
-      'col-trens':       'Trens & Metrô',
-      'col-sptrans':     'SPTrans — Ônibus',
-      'col-clima':       'Clima',
-      'col-ar':          'Qualidade do Ar',
-      'col-radar':       'Radar de Chuva',
-      'col-mapa':        'Mapa ao vivo',
-    };
-
-    const COLUNAS = [
-      { container: "mapa",                colId: "col-mapa",      local: true,  fn: () => window.MapaSP?.iniciar() },
-      { container: "acesso-container",    colId: "col-acesso",    local: true,  fn: carregarAcessoRapido },
-      { container: "clima-container",     colId: "col-clima",     local: false, fn: () => carregarClima() },
-      { container: "ar-container",        colId: "col-ar",        local: false, fn: () => carregarQualidadeAr() },
-      { container: "trens-container",     colId: "col-trens",     local: false, fn: () => carregarTrens() },
-      { container: "sptrans-container",   colId: "col-sptrans",   local: false, fn: () => carregarSPTrans() },
-    ];
-
     const ACESSO_RAPIDO = [
+      { secao: 'Transporte público', tipo: 'sec-publico', links: [
+        { nome: 'Metrô — status das linhas', url: 'https://www.metro.sp.gov.br/servicos/status.aspx', desc: 'Status oficial das linhas 1, 2, 3, 5 e 15', tag: 'Metrô' },
+        { nome: 'CPTM',                      url: 'https://www.cptm.sp.gov.br/', desc: 'Linhas 7, 8, 9, 10, 11, 12 e 13', tag: 'Trem' },
+        { nome: 'ViaQuatro',                 url: 'https://www.viaquatro.com.br/', desc: 'Operação da linha 4-Amarela', tag: 'Metrô' },
+        { nome: 'Linhas e itinerários',      url: 'https://www.sptrans.com.br/linhas/', desc: 'Rotas, horários e pontos de parada', tag: 'SPTrans' },
+        { nome: 'Olho Vivo',                 url: 'https://olhovivo.sptrans.com.br/#sp?cat=DeOlhoNaVia', desc: 'Posição dos ônibus em tempo real', tag: 'SPTrans' },
+        { nome: 'Terminais de ônibus',       url: 'https://www.sptrans.com.br/terminais/', desc: 'Mapa e informações dos terminais municipais', tag: 'SPTrans' },
+        { nome: 'Direto dos Trens',          url: 'https://www.diretodostrens.com.br/', desc: 'Situação de todas as linhas de metrô e trem', tag: 'Trem' },
+        { nome: 'Bilhete Único',             url: 'https://www.sptrans.com.br/bilhete-unico/', desc: 'Saldo, extrato e segunda via do cartão', tag: 'SPTrans' },
+        { nome: 'Voos sobre GRU / CGH',      url: 'https://www.flightradar24.com/?lat=-23.43&lng=-46.47&z=9', desc: 'Voos em tempo real — Flightradar24', tag: 'Flightradar24' },
+      ]},
       { secao: 'Trânsito', tipo: 'sec-transito', links: [
         { nome: 'Trânsito agora',          url: 'https://www.cetsp.com.br/transito-agora/transito-nas-principais-vias.aspx', desc: 'Situação do trânsito em tempo real na cidade de SP', tag: 'CET' },
         { nome: 'Câmeras ao vivo',         url: 'https://cameras.cetsp.com.br/', desc: 'Imagens das câmeras de monitoramento da CET', tag: 'CET' },
@@ -554,14 +273,6 @@
         { nome: 'Zona Azul',               url: 'https://www.cetsp.com.br/consultas/zona-azul/', desc: 'Estacionamento rotativo pago na cidade de SP', tag: 'CET' },
         { nome: 'Multas',                  url: 'https://www.cetsp.com.br/consultas/multas.aspx', desc: 'Consulta de multas de trânsito', tag: 'CET' },
         { nome: 'Fiscalização eletrônica', url: 'https://www.cetsp.com.br/consultas/fiscalizacao-eletronica-do-transito.aspx', desc: 'Radares, lombadas e pontos de fiscalização', tag: 'CET' },
-      ]},
-      { secao: 'Transporte público', tipo: 'sec-publico', links: [
-        { nome: 'Metrô — status das linhas', url: 'https://www.metro.sp.gov.br/servicos/status.aspx', desc: 'Status oficial das linhas 1, 2, 3, 5 e 15', tag: 'Metrô' },
-        { nome: 'CPTM',                      url: 'https://www.cptm.sp.gov.br/', desc: 'Linhas 7, 8, 9, 10, 11, 12 e 13', tag: 'Trem' },
-        { nome: 'ViaQuatro',                 url: 'https://www.viaquatro.com.br/', desc: 'Operação da linha 4-Amarela', tag: 'Metrô' },
-        { nome: 'Linhas e itinerários',      url: 'https://www.sptrans.com.br/linhas/', desc: 'Rotas, horários e pontos de parada', tag: 'SPTrans' },
-        { nome: 'Bilhete Único',             url: 'https://www.sptrans.com.br/bilhete-unico/', desc: 'Saldo, extrato e segunda via do cartão', tag: 'SPTrans' },
-        { nome: 'Voos sobre GRU / CGH',      url: 'https://www.flightradar24.com/?lat=-23.43&lng=-46.47&z=9', desc: 'Voos em tempo real — Flightradar24', tag: 'Flightradar24' },
       ]},
       { secao: 'Rodovias', tipo: 'sec-rodovias', links: [
         { nome: 'Anhanguera / Bandeirantes', url: 'https://rodovias.motiva.com.br/autoban/', desc: 'SP-330 e SP-348: condições de tráfego ao vivo', tag: 'AutoBan' },
@@ -581,17 +292,9 @@
         { nome: 'Qualidade do ar',  url: 'https://cetesb.sp.gov.br/ar/qualar/', desc: 'Portal oficial de qualidade do ar em SP', tag: 'CETESB' },
       ]},
     ];
+    const $id = id => document.getElementById(id);
+    const telaCelular = window.matchMedia('(max-width: 680px)');
 
-    // ==============================
-    // ESTADO GLOBAL
-    // ==============================
-    let lidosSet        = new Set();
-    let primeiroLoad    = true;
-    let itemsConhecidos = {};
-
-    // ==============================
-    // TOAST
-    // ==============================
     let toastTimer;
     function showToast(msg, dur = 2200) {
       const el = document.getElementById('toast');
@@ -602,356 +305,7 @@
     }
 
     // ==============================
-    // CRIAR ITEM DOM
-    // ==============================
-    function criarItem({ titulo, link, isodate, imgUrl, colId, extraHtml = '' }) {
-      const key   = (link || titulo || '').trim();
-      const lido  = lidosSet.has(key);
-
-      const div = document.createElement('div');
-      div.className = 'item' + (lido ? ' item-lido' : '');
-      div.dataset.key = key;
-      div.dataset.col = colId;
-
-      if (imgUrl) {
-        const img = document.createElement('img');
-        img.src = imgUrl; img.alt = ''; img.loading = 'lazy';
-        img.onerror = () => img.style.display = 'none';
-        div.appendChild(img);
-      }
-
-      const anchor = document.createElement('a');
-      anchor.href = link || '#'; anchor.target = '_blank'; anchor.rel = 'noopener';
-      anchor.textContent = titulo || '(sem título)';
-      if (key) anchor.addEventListener('click', () => marcarLido(key, div));
-      div.appendChild(anchor);
-
-      if (isodate) {
-        const dataDiv = document.createElement('div');
-        dataDiv.className = 'data';
-        const rel = formatarDataRelativa(isodate);
-        if (rel) dataDiv.textContent = rel;
-        div.appendChild(dataDiv);
-      }
-
-      if (extraHtml) {
-        const tmp = document.createElement('div');
-        tmp.innerHTML = extraHtml;
-        while (tmp.firstChild) div.appendChild(tmp.firstChild);
-      }
-
-      return div;
-    }
-
-    // ==============================
-    // LIDOS
-    // ==============================
-    function inicializarLidos() {
-      try { const r = localStorage.getItem('monitor-sp-lidos'); lidosSet = new Set(r ? JSON.parse(r) : []); } catch(e) { lidosSet = new Set(); }
-    }
-    function marcarLido(key, el) {
-      if (!key || lidosSet.has(key)) return;
-      lidosSet.add(key);
-      try { localStorage.setItem('monitor-sp-lidos', JSON.stringify([...lidosSet])); } catch(e) {}
-      if (el) el.classList.add('item-lido');
-      const colId = el?.dataset?.col;
-      if (colId) atualizarBadgeNaoLidos(colId);
-    }
-    function marcarTodosLidos(colId) {
-      const colDef = COLUNAS.find(c => c.colId === colId);
-      if (!colDef) return;
-      document.querySelectorAll(`#${colDef.container} .item`).forEach(el => {
-        const key = el.dataset.key;
-        if (key) { lidosSet.add(key); el.classList.add('item-lido'); }
-      });
-      try { localStorage.setItem('monitor-sp-lidos', JSON.stringify([...lidosSet])); } catch(e) {}
-      atualizarBadgeNaoLidos(colId);
-      showToast('Todos marcados como lidos ✓');
-    }
-    function atualizarBadgeNaoLidos(colId) {
-      const colDef = COLUNAS.find(c => c.colId === colId);
-      if (!colDef) return;
-      const badge = document.getElementById(`nao-lidos-${colId}`);
-      if (!badge) return;
-      const items = document.querySelectorAll(`#${colDef.container} .item`);
-      const naoLidos = [...items].filter(el => !lidosSet.has(el.dataset.key)).length;
-      badge.textContent = naoLidos;
-      badge.style.display = naoLidos > 0 ? 'inline-block' : 'none';
-    }
-
-    // ==============================
-    // CACHE
-    // ==============================
-    function salvarCache(colId, items) {
-      try { localStorage.setItem(`monitor-sp-cache-${colId}`, JSON.stringify({ ts: Date.now(), items })); } catch(e) {}
-    }
-    function carregarCache(colId) {
-      try {
-        const raw = localStorage.getItem(`monitor-sp-cache-${colId}`);
-        if (!raw) return null;
-        const cache = JSON.parse(raw);
-        if (Date.now() - cache.ts > 24 * 60 * 60 * 1000) return null;
-        return cache;
-      } catch(e) { return null; }
-    }
-    function mostrarAvisoCache(container, ts) {
-      const aviso = document.createElement('div');
-      aviso.className = 'cache-aviso';
-      const hora = new Date(ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-      aviso.innerHTML = `⚠ Dados em cache de ${hora} — sem conexão`;
-      container.appendChild(aviso);
-    }
-    function formatarDataRelativa(isodate) {
-      try {
-        const d = new Date(isodate);
-        if (isNaN(d)) return '';
-        const diff = Date.now() - d.getTime();
-        if (diff < 60000)       return 'agora mesmo';
-        if (diff < 3600000)     return `há ${Math.floor(diff / 60000)}min`;
-        if (diff < 86400000)    return `há ${Math.floor(diff / 3600000)}h`;
-        if (diff < 172800000)   return 'ontem';
-        return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' });
-      } catch(e) { return ''; }
-    }
-    function rssItemDate(item) {
-      return new Date(item.querySelector("pubDate")?.textContent || item.querySelector("published")?.textContent || 0);
-    }
-
-    // ==============================
-    // NOTIFICAÇÕES
-    // ==============================
-    function inicializarNotifs() {
-      COLUNAS.forEach(col => {
-        try {
-          const raw = localStorage.getItem(`monitor-sp-vistos-${col.colId}`);
-          itemsConhecidos[col.colId] = new Set(raw ? JSON.parse(raw) : []);
-        } catch(e) { itemsConhecidos[col.colId] = new Set(); }
-      });
-      atualizarBotaoNotif();
-    }
-    function atualizarBotaoNotif() {
-      const btn = document.getElementById('btn-notif');
-      if (!('Notification' in window)) { btn.style.display = 'none'; return; }
-      if (Notification.permission === 'granted') { btn.title = 'Notificações ativas'; btn.classList.add('notif-ativo'); btn.classList.remove('notif-negado'); }
-      else if (Notification.permission === 'denied') { btn.title = 'Notificações bloqueadas'; btn.classList.add('notif-negado'); btn.classList.remove('notif-ativo'); }
-      else { btn.title = 'Ativar notificações'; btn.classList.remove('notif-ativo', 'notif-negado'); }
-    }
-    async function toggleNotificacoes() {
-      if (!('Notification' in window)) { showToast('Notificações não suportadas'); return; }
-      if (Notification.permission === 'denied') { showToast('Bloqueadas — desbloqueie nas configurações'); return; }
-      if (Notification.permission === 'granted') { showToast('Notificações já estão ativas'); return; }
-      const perm = await Notification.requestPermission();
-      atualizarBotaoNotif();
-      if (perm === 'granted') showToast('Notificações ativadas!');
-      else showToast('Permissão negada');
-    }
-    function notificarNovos(colId, links) {
-      const set = itemsConhecidos[colId];
-      if (!set) return;
-      if (set.size === 0) { links.forEach(l => set.add(l)); }
-      else {
-        const novos = links.filter(l => !set.has(l));
-        links.forEach(l => set.add(l));
-        if (novos.length > 0 && !primeiroLoad && Notification.permission === 'granted') {
-          const nome = NOME_COL[colId] || colId;
-          new Notification(`Monitor SP — ${nome}`, {
-            body: `${novos.length} novo${novos.length > 1 ? 's itens' : ' item'}`,
-            tag: `monitor-sp-${colId}`
-          });
-        }
-      }
-      try { localStorage.setItem(`monitor-sp-vistos-${colId}`, JSON.stringify([...set])); } catch(e) {}
-    }
-
-    // ==============================
-    // STATUS DE COLUNA
-    // ==============================
-    let colStatus = {};
-    function setColStatus(colId, status) {
-      colStatus[colId] = status;
-      const icon = document.getElementById(`status-${colId}`);
-      if (!icon) return;
-      if (status === 'ok')         { icon.textContent = ''; icon.title = ''; }
-      else if (status === 'erro')  { icon.textContent = '✕'; icon.style.color = '#f87171'; icon.title = 'Erro ao carregar'; }
-      else if (status === 'cache') { icon.textContent = '⚠'; icon.style.color = '#fbbf24'; icon.title = 'Dados em cache'; }
-      else if (status === 'carregando') { icon.textContent = '…'; icon.style.color = '#fbbf24'; icon.title = 'Carregando...'; }
-    }
-
-    const TEMPO_REFRESH = 5 * 60 * 1000;
-    let ultimaAtualizacao = null, proximoRefresh = null, countdownInterval = null;
-
-    function atualizarStatusGlobal(modo) {
-      const dot = document.getElementById('monitor-dot');
-      const status = document.getElementById('monitor-status');
-      if (modo === 'carregando') { dot.className = 'monitor-dot carregando'; status.textContent = 'Atualizando fontes...'; }
-      else if (modo === 'ok') {
-        dot.className = 'monitor-dot pulsando';
-        const hora = ultimaAtualizacao?.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) || '';
-        status.textContent = `Atualizado às ${hora}`;
-      } else if (modo === 'erro') { dot.className = 'monitor-dot erro'; status.textContent = 'Algumas fontes com erro'; }
-    }
-    function atualizarContador() {
-      const el = document.getElementById('monitor-countdown');
-      if (!proximoRefresh) { el.textContent = ''; return; }
-      const diff = Math.max(0, Math.round((proximoRefresh - Date.now()) / 1000));
-      const min = String(Math.floor(diff / 60)).padStart(2, '0');
-      const seg = String(diff % 60).padStart(2, '0');
-      el.textContent = `próx. atualização ${min}:${seg}`;
-    }
-    function atualizarRelogio() {
-      const agora = new Date();
-      const data = agora.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
-      const hora = agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-      document.getElementById('header-data').textContent = `${data} · ${hora}`;
-    }
-
-    function wrapCarregar(colId, fn) {
-      return async function() {
-        const col = document.getElementById(colId);
-        const btnRefresh = document.getElementById(`refresh-${colId}`);
-        if (col) col.classList.add('atualizando');
-        if (btnRefresh) btnRefresh.classList.add('girando');
-        setColStatus(colId, 'carregando');
-        try {
-          await fn();
-          if (colStatus[colId] === 'carregando') setColStatus(colId, 'ok');
-        } catch(e) {
-          setColStatus(colId, colStatus[colId] === 'cache' ? 'cache' : 'erro');
-        } finally {
-          if (col) col.classList.remove('atualizando');
-          if (btnRefresh) btnRefresh.classList.remove('girando');
-        }
-      };
-    }
-
-    function refreshColuna(colId) {
-      const colDef = COLUNAS.find(c => c.colId === colId);
-      if (!colDef) return;
-      if (colDef.local) colDef.fn();
-      else wrapCarregar(colId, colDef.fn)();
-    }
-    function refreshManual() {
-      const btn = document.getElementById('btn-refresh-all');
-      btn.classList.add('girando');
-      setTimeout(() => btn.classList.remove('girando'), 800);
-      carregarTodosOsDados();
-    }
-
-    // ==============================
-    // LISTA DE LINKS (fallback dos feeds)
-    // ==============================
-    function renderizarLinks(container, links) {
-      links.forEach(l => {
-        const a = document.createElement('a');
-        a.className = 'painel-card';
-        a.href = l.url; a.target = '_blank'; a.rel = 'noopener';
-        a.innerHTML = `<div class="painel-card-titulo">${l.nome}</div><div class="painel-card-desc">${l.desc}</div><span class="painel-card-tag">${l.tag}</span>`;
-        container.appendChild(a);
-      });
-    }
-
-    // ==============================
-    // TRENS & METRÔ (RSS Direto dos Trens)
-    // ==============================
-    async function carregarTrens() {
-      const container = document.getElementById("trens-container");
-      const colId = 'col-trens';
-      const RSS_TRENS = "https://www.diretodostrens.com.br/feed/";
-      try {
-        const resp = await fetch(`${PROXY}?feed=${encodeURIComponent(RSS_TRENS)}`);
-        const xmlText = await resp.text();
-        const xml = new DOMParser().parseFromString(xmlText, "text/xml");
-        const xmlItems = Array.from(xml.querySelectorAll("item")).sort((a,b) => rssItemDate(b) - rssItemDate(a)).slice(0, 20);
-        if (xmlItems.length === 0) throw new Error("Sem itens");
-
-        const cacheItems = [];
-        container.innerHTML = "";
-        xmlItems.forEach(item => {
-          const titulo  = (item.querySelector("title")?.textContent || "").replace(/<[^>]*>/g, "").trim();
-          const linkEl = item.querySelector("link");
-          const link = (linkEl?.getAttribute("href") || linkEl?.textContent || "").trim();
-          const isodate = item.querySelector("pubDate")?.textContent || "";
-          const data = { titulo, link, isodate, colId };
-          cacheItems.push(data);
-          container.appendChild(criarItem(data));
-        });
-
-        salvarCache(colId, cacheItems);
-        notificarNovos(colId, cacheItems.map(i => i.link || i.titulo));
-        atualizarBadgeNaoLidos(colId);
-      } catch(e) {
-        const cache = carregarCache(colId);
-        container.innerHTML = '';
-        if (cache) {
-          mostrarAvisoCache(container, cache.ts);
-          cache.items.forEach(data => container.appendChild(criarItem({ ...data, colId })));
-          atualizarBadgeNaoLidos(colId);
-          setColStatus(colId, 'cache');
-        } else {
-          renderizarLinks(container, [
-            { nome: 'Direto dos Trens — Status ao vivo', url: 'https://www.diretodostrens.com.br/', desc: 'Situação das linhas de metrô, CPTM e intermunicipais em tempo real', tag: 'Status ao vivo' },
-            { nome: 'Metrô SP — Todas as linhas', url: 'https://www.metro.sp.gov.br/servicos/status.aspx', desc: 'Status oficial das linhas 1, 2, 3, 5 e 15', tag: 'Metrô' },
-            { nome: 'CPTM — Operação das linhas', url: 'https://www.cptm.sp.gov.br/', desc: 'Linhas 7, 8, 9, 10, 11, 12 e 13', tag: 'Trem' },
-            { nome: 'ViaQuatro — Linha 4-Amarela', url: 'https://www.viaquatro.com.br/', desc: 'Operação da linha 4-Amarela', tag: 'Metrô' },
-          ]);
-        }
-        throw e;
-      }
-    }
-
-    // ==============================
-    // SPTRANS — ÔNIBUS
-    // ==============================
-    async function carregarSPTrans() {
-      const container = document.getElementById("sptrans-container");
-      const colId = 'col-sptrans';
-      const RSS_SPTRANS = 'https://www.sptrans.com.br/feed/';
-      try {
-        const resp = await fetch(`${PROXY}?feed=${encodeURIComponent(RSS_SPTRANS)}`);
-        const xmlText = await resp.text();
-        const xml = new DOMParser().parseFromString(xmlText, "text/xml");
-        const xmlItems = Array.from(xml.querySelectorAll("item")).sort((a,b) => rssItemDate(b) - rssItemDate(a)).slice(0, 25);
-        if (xmlItems.length === 0) throw new Error('sem itens');
-
-        const cacheItems = [];
-        container.innerHTML = "";
-        xmlItems.forEach(item => {
-          const titulo  = (item.querySelector("title")?.textContent || "").replace(/<[^>]*>/g, "").trim();
-          const linkEl = item.querySelector("link");
-          const link = (linkEl?.getAttribute("href") || linkEl?.textContent || "").trim();
-          const isodate = item.querySelector("pubDate")?.textContent || "";
-          let imgUrl = "";
-          const media = item.querySelector("thumbnail") || item.querySelector("content[medium='image']");
-          if (media) imgUrl = media.getAttribute("url") || "";
-          if (!imgUrl) { const encl = item.querySelector("enclosure[type^='image']"); if (encl) imgUrl = encl.getAttribute("url") || ""; }
-          const data = { titulo, link, isodate, imgUrl, colId, extraHtml: '' };
-          cacheItems.push(data);
-          container.appendChild(criarItem(data));
-        });
-        salvarCache(colId, cacheItems);
-        notificarNovos(colId, cacheItems.map(i => i.link || i.titulo));
-        atualizarBadgeNaoLidos(colId);
-      } catch(e) {
-        const cache = carregarCache(colId);
-        container.innerHTML = '';
-        if (cache) {
-          mostrarAvisoCache(container, cache.ts);
-          cache.items.forEach(data => container.appendChild(criarItem({ ...data, colId })));
-          atualizarBadgeNaoLidos(colId);
-          setColStatus(colId, 'cache');
-        } else {
-          renderizarLinks(container, [
-            { nome: 'OlhoVivo — Ônibus ao Vivo', url: 'https://olhovivo.sptrans.com.br/#sp?cat=DeOlhoNaVia', desc: 'Acompanhe a posição dos ônibus em tempo real', tag: 'Ao vivo' },
-            { nome: 'Portal SPTrans', url: 'https://www.sptrans.com.br/', desc: 'Notícias, linhas e informações de serviço', tag: 'Portal' },
-            { nome: 'Terminais de Ônibus', url: 'https://www.sptrans.com.br/terminais/', desc: 'Mapa e informações dos terminais municipais', tag: 'Terminais' },
-          ]);
-        }
-        throw e;
-      }
-    }
-
-    // ==============================
-    // CLIMA (Open-Meteo API — gratuita, sem chave, CORS ok)
+    // TEMPO (Open-Meteo: gratuita, sem chave)
     // ==============================
     const codeToEmoji = code => {
       if (code === 0) return '☀️';
@@ -1008,71 +362,27 @@
       return svg + lbl;
     }
 
-    function linhaDia(daily, i, semMin, semMax) {
-      const nome = i === 0 ? 'Hoje' : new Date(daily.time[i] + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '');
-      const tMax = Math.round(daily.temperature_2m_max[i]);
-      const tMin = Math.round(daily.temperature_2m_min[i]);
-      const prec = daily.precipitation_probability_max[i];
-      const span = Math.max(semMax - semMin, 1);
-      const esq = ((tMin - semMin) / span) * 100;
-      const larg = Math.max(((tMax - tMin) / span) * 100, 4);
-      return `<div class="semana-dia" title="${codeToDesc(daily.weathercode[i])} · chuva ${prec}%">
-        <span class="semana-nome">${nome}</span>
-        <span class="semana-emoji">${codeToEmoji(daily.weathercode[i])}</span>
-        <span class="semana-min">${tMin}°</span>
-        <span class="semana-trilho"><span class="semana-faixa" style="left:${esq}%;width:${larg}%"></span></span>
-        <span class="semana-max">${tMax}°</span>
-      </div>`;
-    }
-
     async function carregarClima() {
-      const container = document.getElementById("clima-container");
-      const semana = document.getElementById("semana-container");
-
       const LAT = -23.5505, LON = -46.6333;
       const url = `https://api.open-meteo.com/v1/forecast?latitude=${LAT}&longitude=${LON}&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weathercode&hourly=temperature_2m,precipitation_probability,weathercode&current_weather=true&timezone=America%2FSao_Paulo&forecast_days=15`;
-
       try {
         const resp = await fetch(url);
         if (!resp.ok) throw new Error('API clima indisponível');
-        const dados = await resp.json();
-        const current = dados.current_weather;
-        const daily = dados.daily;
-        const hourly = dados.hourly;
-
+        const { current_weather: agora, daily, hourly } = await resp.json();
         // hora corrente no array horário ("2026-10-28T14:00")
-        let inicio = hourly.time.indexOf(current.time.slice(0, 13) + ':00');
-        if (inicio < 0) inicio = 0;
-
-        container.innerHTML = `
-          <div class="clima-agora">
-            <span class="clima-agora-emoji">${codeToEmoji(current.weathercode)}</span>
-            <span class="clima-agora-temp">${Math.round(current.temperature)}<sup>°C</sup></span>
-            <div class="clima-agora-info">
-              <strong>${codeToDesc(current.weathercode)}</strong>
-              <span>Máx ${Math.round(daily.temperature_2m_max[0])}° · Mín ${Math.round(daily.temperature_2m_min[0])}°</span>
-              <span>Vento ${Math.round(current.windspeed)} km/h · chuva ${daily.precipitation_probability_max[0]}%</span>
-            </div>
-          </div>
-          <div class="clima-horas" role="img" aria-label="Temperatura e chance de chuva nas próximas 12 horas">${svgProximasHoras(hourly, inicio)}</div>`;
-
-        // A barra de amplitude usa a mesma escala para todos os dias
-        const n = Math.min(15, daily.time.length);
-        const semMin = Math.min(...daily.temperature_2m_min.slice(0, n));
-        const semMax = Math.max(...daily.temperature_2m_max.slice(0, n));
-        let html = '<div class="semana-lista">';
-        for (let i = 0; i < Math.min(7, n); i++) html += linhaDia(daily, i, semMin, semMax);
-        html += '</div>';
-        if (n > 7) {
-          html += `<details class="semana-mais"><summary>Ver ${n} dias</summary><div class="semana-lista">`;
-          for (let i = 7; i < n; i++) html += linhaDia(daily, i, semMin, semMax);
-          html += '</div></details>';
-        }
-        semana.innerHTML = html;
-      } catch(e) {
-        container.innerHTML = `<div class="estado">Não foi possível carregar o clima.<br><a href="https://weather.com/pt-BR/weather/today/l/-23.5505,-46.6333" target="_blank" rel="noopener">Ver previsão</a></div>`;
-        semana.innerHTML = '<div class="estado">—</div>';
-        throw e;
+        const inicio = Math.max(0, hourly.time.indexOf(agora.time.slice(0, 13) + ':00'));
+        const chuva = Math.max(...hourly.precipitation_probability.slice(inicio, inicio + 4));
+        $id('resumo-clima').innerHTML = `${codeToEmoji(agora.weathercode)} <strong>${Math.round(agora.temperature)}°</strong> <span class="so-largo">${codeToDesc(agora.weathercode)} · </span>chuva ${chuva}%<span class="so-largo"> nas próximas 3 h</span>`;
+        $id('clima-container').innerHTML = `<div class="clima-horas" role="img" aria-label="Temperatura e chance de chuva nas próximas 12 horas">${svgProximasHoras(hourly, inicio)}</div>`;
+        $id('semana-container').innerHTML = `<div class="dias">${daily.time.map((dia, i) => `<div class="dia" title="${codeToDesc(daily.weathercode[i])}">
+          <b>${i === 0 ? 'Hoje' : new Date(dia + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '')}</b>
+          <span class="dia-emoji">${codeToEmoji(daily.weathercode[i])}</span>
+          <span><strong>${Math.round(daily.temperature_2m_max[i])}°</strong> ${Math.round(daily.temperature_2m_min[i])}°</span>
+          <small>${daily.precipitation_probability_max[i] ?? 0}%</small></div>`).join('')}</div>`;
+      } catch (e) {
+        if ($id('clima-container').querySelector('.clima-horas')) return; // falha passageira: fica a última previsão
+        $id('clima-container').innerHTML = '<div class="estado">Não foi possível carregar o tempo. <a href="https://weather.com/pt-BR/weather/today/l/-23.5505,-46.6333" target="_blank" rel="noopener">Ver previsão</a></div>';
+        $id('semana-container').innerHTML = '<div class="estado">—</div>';
       }
     }
 
@@ -1089,169 +399,91 @@
     ];
 
     async function carregarQualidadeAr() {
-      const container = document.getElementById("ar-container");
       const url = 'https://air-quality-api.open-meteo.com/v1/air-quality?latitude=-23.5505&longitude=-46.6333&current=pm10,pm2_5,ozone,nitrogen_dioxide,european_aqi&timezone=America%2FSao_Paulo';
       try {
         const resp = await fetch(url);
         if (!resp.ok) throw new Error('API ar indisponível');
         const c = (await resp.json()).current;
-        const aqi = Math.round(c.european_aqi);
-        const faixa = AQI_FAIXAS.find(f => aqi <= f.max);
+        const aqi = Math.round(c.european_aqi), faixa = AQI_FAIXAS.find(f => aqi <= f.max);
+        const valor = v => v != null ? Math.round(v) : '—';
+        $id('resumo-ar').innerHTML = `<i style="background:${faixa.cor}"></i>Ar ${aqi}<span class="so-largo"> ${faixa.label.toLowerCase()}</span>`;
         // escala visual 0–120: cada um dos 6 segmentos vale 20 pontos
-        const pos = Math.min(aqi, 119) / 120 * 100;
-
-        const poluentes = [
-          { nome: 'PM2.5', valor: c.pm2_5 },
-          { nome: 'PM10',  valor: c.pm10 },
-          { nome: 'O₃',    valor: c.ozone },
-          { nome: 'NO₂',   valor: c.nitrogen_dioxide },
-        ];
-
-        container.innerHTML = `
-          <div class="aqi-topo">
-            <div class="aqi-numero" style="color:${faixa.cor}">${aqi}</div>
-            <div class="aqi-rotulo">${faixa.label}</div>
-            <div class="aqi-escala">Índice europeu (AQI)</div>
-          </div>
-          <div class="aqi-medidor">
-            ${AQI_FAIXAS.map(f => `<span style="background:${f.cor}" title="${f.label}"></span>`).join('')}
-            <i class="aqi-marcador" style="left:${pos}%"></i>
-          </div>
-          <div class="aqi-poluentes">
-            ${poluentes.map(p => `<div class="aqi-poluente"><div class="aqi-poluente-nome">${p.nome}</div><div class="aqi-poluente-valor">${p.valor != null ? p.valor.toFixed(1) : '—'}<small>µg/m³</small></div></div>`).join('')}
-          </div>`;
-      } catch(e) {
-        container.innerHTML = `<div class="estado">Não foi possível carregar.<br><a href="https://cetesb.sp.gov.br/ar/qualar/" target="_blank" rel="noopener">CETESB QUALAR</a></div>`;
-        throw e;
+        $id('ar-container').innerHTML = `<div class="ar-agora"><strong>${aqi}</strong> ${faixa.label}</div>
+          <div class="aqi-medidor" title="Índice europeu (AQI)">${AQI_FAIXAS.map(f => `<span style="background:${f.cor}" title="${f.label}"></span>`).join('')}<i class="aqi-marcador" style="left:${Math.min(aqi, 119) / 120 * 100}%"></i></div>
+          <div class="ar-poluentes">PM2.5 ${valor(c.pm2_5)} · PM10 ${valor(c.pm10)} · O₃ ${valor(c.ozone)} · NO₂ ${valor(c.nitrogen_dioxide)} µg/m³</div>`;
+      } catch (e) {
+        if ($id('ar-container').querySelector('.ar-agora')) return;
+        $id('ar-container').innerHTML = '<div class="estado">Não foi possível carregar. <a href="https://cetesb.sp.gov.br/ar/qualar/" target="_blank" rel="noopener">Ver na CETESB</a></div>';
       }
     }
 
-    // ==============================
-    // ACESSO RÁPIDO
-    // ==============================
-    function carregarAcessoRapido() {
-      const container = document.getElementById("acesso-container");
-      container.innerHTML = `<div class="acesso-secoes">${ACESSO_RAPIDO.map(s => `
-        <section class="acesso-secao ${s.tipo}">
-          <h3>${s.secao}</h3>
-          <div class="acesso-tiles">
-            ${s.links.map(l => `<a class="atalho" href="${l.url}" target="_blank" rel="noopener" title="${l.desc}"><span class="atalho-nome">${l.nome}</span><span class="atalho-tag">${l.tag}</span></a>`).join('')}
-          </div>
-        </section>`).join('')}</div>`;
+    function montarAcessoRapido() {
+      $id('acesso-container').innerHTML = ACESSO_RAPIDO.map(s => `<section class="acesso-secao ${s.tipo}"><h2>${s.secao}</h2>
+        <div class="atalhos">${s.links.map(l => `<a class="atalho" href="${l.url}" target="_blank" rel="noopener" title="${l.desc} (${l.tag})">${l.nome}</a>`).join('')}</div></section>`).join('');
     }
 
     // ==============================
-    // CARREGAR TODOS OS DADOS
+    // ATUALIZAÇÃO (a cada 5 min, só com a página visível, para poupar a cota do proxy)
     // ==============================
+    const TEMPO_REFRESH = 5 * 60 * 1000;
+    let proximoRefresh = Infinity;
     async function carregarTodosOsDados() {
-      atualizarStatusGlobal('carregando');
-      // Painéis ocultados pelo usuário não são buscados — economiza chamadas ao proxy (cota diária do Apps Script)
-      const promises = COLUNAS.filter(c => !c.local && !document.getElementById(c.colId)?.classList.contains('col-oculta')).map(c => wrapCarregar(c.colId, c.fn)());
-      if (!document.getElementById('col-mapa')?.classList.contains('col-oculta')) window.MapaSP?.atualizar();
-      await Promise.allSettled(promises);
-      ultimaAtualizacao = new Date();
+      proximoRefresh = Infinity;
+      $id('monitor-dot').className = 'monitor-dot carregando';
+      window.MapaSP?.atualizar();
+      await Promise.allSettled([carregarClima(), carregarQualidadeAr()]);
       proximoRefresh = Date.now() + TEMPO_REFRESH;
-      atualizarStatusGlobal('ok');
-      primeiroLoad = false;
-      clearInterval(countdownInterval);
-      countdownInterval = setInterval(atualizarContador, 1000);
-      atualizarContador();
+      $id('monitor-dot').className = 'monitor-dot pulsando';
+      $id('monitor-status').textContent = `ao vivo · ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+    }
+    function refreshManual() {
+      const btn = $id('btn-refresh-all');
+      btn.classList.add('girando');
+      setTimeout(() => btn.classList.remove('girando'), 800);
+      window.OnibusSP?.atualizar(true);
+      carregarTodosOsDados();
+    }
+    const refreshSeVenceu = () => { if (!document.hidden && Date.now() >= proximoRefresh) carregarTodosOsDados(); };
+    function atualizarRelogio() {
+      const agora = new Date();
+      $id('header-data').textContent = agora.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
     }
 
-    // ==============================
-    // MOSTRAR / OCULTAR PAINÉIS
-    // ==============================
-    function aplicarVisibilidade(colId, visivel) {
-      document.querySelectorAll(`[data-painel="${colId}"]`).forEach(el => el.classList.toggle('col-oculta', !visivel));
-      document.querySelector(`.toggle-col-btn[data-col="${colId}"]`)?.classList.toggle('ativo', visivel);
-    }
-
-    function toggleColuna(btn) {
-      const colId = btn.dataset.col;
-      const visivel = !btn.classList.contains('ativo');
-      aplicarVisibilidade(colId, visivel);
-      salvarEstadoColunas();
-      if (visivel) {
-        const col = document.getElementById(colId);
-        setTimeout(() => col?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 30);
-        // Painel oculto não é buscado nos refreshes automáticos — atualiza agora que voltou a ficar visível
-        refreshColuna(colId);
-      }
-    }
-
-    function salvarEstadoColunas() {
-      const estado = {};
-      document.querySelectorAll('.toggle-col-btn[data-col]').forEach(btn => {
-        estado[btn.dataset.col] = btn.classList.contains('ativo');
-      });
-      try { localStorage.setItem('monitor-sp-colunas', JSON.stringify(estado)); } catch(e) {}
-    }
-
-    function restaurarEstadoColunas() {
-      try {
-        const raw = localStorage.getItem('monitor-sp-colunas');
-        if (!raw) return;
-        const estado = JSON.parse(raw);
-        document.querySelectorAll('.toggle-col-btn[data-col]').forEach(btn => {
-          const colId = btn.dataset.col;
-          if (typeof estado[colId] === 'boolean') aplicarVisibilidade(colId, estado[colId]);
-        });
-      } catch(e) {}
-    }
-
-    // ==============================
-    // TEMA
-    // ==============================
     function inicializarTema() {
-      const btn = document.getElementById('theme-toggle');
-      let dark = false;
-      try { dark = localStorage.getItem('monitor-sp-tema') === 'dark'; } catch(e) {}
-      if (dark) { document.body.classList.add('dark-theme'); btn.textContent = 'Claro'; }
+      const btn = $id('theme-toggle');
+      const rotular = () => {
+        const e = document.body.classList.contains('dark-theme');
+        btn.textContent = e ? '☀' : '☾';
+        btn.title = e ? 'Usar o tema claro' : 'Usar o tema escuro';
+        btn.setAttribute('aria-label', btn.title);
+      };
+      try { document.body.classList.toggle('dark-theme', localStorage.getItem('monitor-sp-tema') === 'dark'); } catch (e) {}
+      rotular();
       btn.addEventListener('click', () => {
         const isDark = document.body.classList.toggle('dark-theme');
-        btn.textContent = isDark ? 'Claro' : 'Escuro';
-        try { localStorage.setItem('monitor-sp-tema', isDark ? 'dark' : 'light'); } catch(e) {}
+        rotular();
+        try { localStorage.setItem('monitor-sp-tema', isDark ? 'dark' : 'light'); } catch (e) {}
         window.MapaSP?.tema();
       });
     }
 
-    // ==============================
-    // ATALHOS DE TECLADO
-    // ==============================
-    function setupAtalhos() {
+    document.addEventListener('DOMContentLoaded', () => {
+      inicializarTema();
+      montarAcessoRapido();
+      atualizarRelogio();
+      setInterval(atualizarRelogio, 30000);
+      $id('resumo-tempo').addEventListener('click', () => {
+        if (telaCelular.matches) window.MapaSP?.abrirAba('mais');
+        else $id('extras').scrollIntoView({ behavior: 'smooth' });
+      });
       document.addEventListener('keydown', e => {
         if (e.target.tagName === 'INPUT' || e.ctrlKey || e.metaKey || e.altKey) return;
         if (e.key === 'r' || e.key === 'R') refreshManual();
       });
-    }
-
-    // ==============================
-    // AUTO-REFRESH
-    // ==============================
-    function iniciarAutoRefresh() {
-      setInterval(() => {
-        if (document.hidden) return; // pausa com a aba em segundo plano (economiza cota do proxy)
-        if (Date.now() >= proximoRefresh) carregarTodosOsDados();
-      }, 30000);
-      document.addEventListener('visibilitychange', () => {
-        if (!document.hidden && proximoRefresh && Date.now() >= proximoRefresh) carregarTodosOsDados();
-      });
-    }
-
-    // ==============================
-    // INICIALIZAÇÃO
-    // ==============================
-    document.addEventListener('DOMContentLoaded', () => {
-      inicializarLidos();
-      inicializarNotifs();
-      inicializarTema();
-      restaurarEstadoColunas();
-      atualizarRelogio();
-      setInterval(atualizarRelogio, 30000);
-      setupAtalhos();
-      COLUNAS.filter(c => c.local).forEach(c => c.fn());
+      window.MapaSP?.iniciar();
       carregarTodosOsDados();
-      iniciarAutoRefresh();
+      setInterval(refreshSeVenceu, 30000);
+      document.addEventListener('visibilitychange', refreshSeVenceu);
     });
   </script>
 </body>

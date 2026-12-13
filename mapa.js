@@ -3,7 +3,7 @@
 // Camadas: radar de chuva (RainViewer, desenhado por mapa-chuva.js), linhas de
 // metrô/trem com status (widget do Metrô e API da CPTM, via PROXY do index.html),
 // falta de energia (Enel) e alagamentos (CGE), também via PROXY, aviões e helicópteros
-// (adsb.lol, via PROXY), notícias de SP do reader com lugar, distritos e prédios 3D.
+// (adsb.lol, via PROXY), notícias de SP do reader com lugar, distritos.
 // Ônibus (SPTrans) em onibus.js.
 // Traçados, distritos e lugares: dados/*, gerados por ferramentas/gerar-geo.py.
 // Regiões da Enel e pontos de alagamento: ferramentas/gerar-ocorrencias.py.
@@ -22,12 +22,14 @@ window.MapaSP = (() => {
   const CRONICO_MIN = 4;          // dias com alagamento em dois anos para o ponto ser "recorrente"
   // ADS-B aberto num raio de 40 milhas náuticas (~75 km) do centro
   const URL_AVIOES = 'https://api.adsb.lol/v2/point/-23.55/-46.63/40';
-  const AVIOES_MS = 20000;
+  const AVIOES_MS = 60000;        // entre uma leitura e outra, a posição é estimada
   // Tipos de helicóptero comuns em SP (para quando a categoria A7 não vem no sinal)
   const TIPOS_HELI = /^(R22|R44|R66|AS50|AS55|AS65|AS32|EC20|EC30|EC35|EC45|EC55|EC75|H125|H130|H135|H145|H155|H160|H175|A109|A119|A139|A169|AW09|B06|B206|B407|B412|B429|B505|S76|S92|MI8)$/;
   const URL_READER = 'https://denispacheco-prog.github.io/reader/reader.json';
   const NOTICIAS_HORAS = 72;
-  const CHAVE_CAMADAS = 'monitor-sp-mapa-camadas';
+  // no celular o painel é outro (mapa.css): abas embaixo e só as camadas de mobilidade ligadas de início
+  const celular = window.matchMedia('(max-width: 680px)');
+  const CHAVE_CAMADAS = celular.matches ? 'monitor-sp-mapa-camadas-celular' : 'monitor-sp-mapa-camadas';
   const CHAVE_PAINEL  = 'monitor-sp-mapa-painel', CHAVE_ABA = 'monitor-sp-mapa-aba';
 
   const ST = {
@@ -51,9 +53,9 @@ window.MapaSP = (() => {
   let alagamentos = [];           // pontos do CGE de hoje
   let regioesEnel = {}, pontosCGE = { ate: '', pontos: {}, cronicos: [] };
   let abaAtiva = 'linhas';
-  try { abaAtiva = localStorage.getItem(CHAVE_ABA) || abaAtiva; } catch (e) {}
   let noticiasPorLugar = new Map(), noticiasPorLinha = new Map();
-  let camadas = { radar: true, linhas: true, energia: true, alagamentos: true, onibus: true, avioes: true, noticias: true, distritos: true, predios: true };
+  let camadas = { radar: true, linhas: true, energia: true, alagamentos: true, onibus: true, avioes: true, noticias: true, distritos: true };
+  if (celular.matches) Object.assign(camadas, { avioes: false, noticias: false, distritos: false });
   try { Object.assign(camadas, JSON.parse(localStorage.getItem(CHAVE_CAMADAS) || '{}')); } catch (e) {}
 
   const $ = id => document.getElementById(id);
@@ -267,18 +269,6 @@ window.MapaSP = (() => {
     if (!geo) return;
     const rotulos = primeiraCamadaDeRotulo();
     const muted = css('--text-muted'), texto = css('--text-main'), fundo = css('--bg-card'), accent = css('--accent');
-
-    // prédios 3D (fonte vetorial do próprio estilo)
-    map.addLayer({
-      id: 'predios-3d', type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: 13,
-      layout: { visibility: camadas.predios ? 'visible' : 'none' },
-      paint: {
-        'fill-extrusion-color': escuro() ? '#26303c' : '#dfe3e8',
-        'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 8],
-        'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-        'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 13, 0, 14.5, escuro() ? 0.85 : 0.75],
-      },
-    }, rotulos);
 
     // distritos
     map.addSource('distritos', { type: 'geojson', data: geo.distritos, promoteId: 'nome' });
@@ -544,15 +534,12 @@ window.MapaSP = (() => {
       noticias: () => ['noticias', 'noticias-pulso', 'noticias-num'],
       linhas: () => ['linhas-brilho', 'linhas-alerta', 'linhas-traco', 'linhas-fluxo', 'linhas-fluxo-lento', 'estacoes', 'estacoes-rotulo', 'linhas-aviso', 'linhas-aviso-pulso', 'linhas-aviso-num'],
       distritos: () => ['distritos-fill', 'distritos-linha', 'distritos-rotulo'],
-      predios: () => ['predios-3d'],
     };
     Object.entries(grupos).forEach(([k, ids]) => ids().forEach(id => {
       if (map?.getLayer(id)) map.setLayoutProperty(id, 'visibility', camadas[k] ? 'visible' : 'none');
     }));
     document.querySelectorAll('.camada-btn').forEach(b => b.classList.toggle('ativo', !!camadas[b.dataset.camada]));
     $('mapa-radar').classList.toggle('oculto', !camadas.radar);
-    // ligar os prédios leva a câmera para perto e inclinada, senão não há o que ver
-    if (mudou === 'predios' && camadas.predios && map) map.easeTo({ pitch: 55, zoom: Math.max(map.getZoom(), 14.6), duration: 1200 });
     if (mudou === 'avioes' && camadas.avioes) atualizarAvioes();
     if (mudou === 'noticias' && camadas.noticias) atualizarNoticias();
     if (mudou === 'onibus' && camadas.onibus) OnibusSP.atualizar(true);
@@ -571,7 +558,7 @@ window.MapaSP = (() => {
     map.setFeatureState({ source: 'linhas', id: num }, { foco: true });
     const b = new maplibregl.LngLatBounds();
     f.geometry.coordinates.flat().forEach(c => b.extend(c));
-    map.fitBounds(b, { padding: { top: 60, bottom: 90, left: window.innerWidth > 680 ? 280 : 30, right: 40 }, maxZoom: 13.5, duration: 900 });
+    map.fitBounds(b, { padding: celular.matches ? 30 : { top: 60, bottom: 90, left: 330, right: 40 }, maxZoom: 13.5, duration: 900 });
     renderizarPainelLinhas();
     if (abrirPopup) {
       const meio = f.geometry.coordinates[Math.floor(f.geometry.coordinates.length / 2)];
@@ -718,6 +705,25 @@ window.MapaSP = (() => {
     });
   }
 
+  const abas = () => [...document.querySelectorAll('.mapa-aba')];
+  function mostrarAba() {
+    if (!abas().some(b => b.dataset.aba === abaAtiva && (celular.matches || !b.classList.contains('so-celular')))) abaAtiva = 'linhas';
+    const recolhido = $('mapa-linhas').classList.contains('recolhido');
+    abas().forEach(b => {
+      const ativa = b.dataset.aba === abaAtiva, corpo = $(`aba-${b.dataset.aba}`);
+      b.classList.toggle('ativa', ativa && !(celular.matches && recolhido));
+      b.setAttribute('aria-expanded', String(ativa && !recolhido));
+      if (corpo) corpo.hidden = !ativa;
+    });
+    document.body.dataset.aba = recolhido ? '' : abaAtiva;
+    if (!celular.matches) try { localStorage.setItem(CHAVE_PAINEL, recolhido ? '1' : '0'); localStorage.setItem(CHAVE_ABA, abaAtiva); } catch (e) {}
+  }
+  function abrirAba(aba) {
+    abaAtiva = aba;
+    $('mapa-linhas').classList.remove('recolhido');
+    mostrarAba();
+  }
+
   function configurarControles() {
     $('mapa-linhas-lista').addEventListener('click', e => {
       const b = e.target.closest('.linha-item');
@@ -732,25 +738,18 @@ window.MapaSP = (() => {
       map.flyTo({ center: centro, zoom: Math.max(map.getZoom(), 12.6), duration: 1200 });
       abrirPopupDistrito(b.dataset.distrito, centro);
     });
-    const painel = $('mapa-linhas');
-    let recolhido = window.innerWidth <= 680;
-    try { const v = localStorage.getItem(CHAVE_PAINEL); if (v !== null) recolhido = v === '1'; } catch (e) {}
-    painel.classList.toggle('recolhido', recolhido);
-    // a aba aberta, clicada de novo, recolhe o painel
-    const abas = [...document.querySelectorAll('.mapa-aba')];
-    if (!abas.some(b => b.dataset.aba === abaAtiva)) abaAtiva = 'linhas';
-    const mostrarAba = () => abas.forEach(b => {
-      const ativa = b.dataset.aba === abaAtiva;
-      b.classList.toggle('ativa', ativa);
-      b.setAttribute('aria-expanded', String(ativa && !painel.classList.contains('recolhido')));
-      $(`aba-${b.dataset.aba}`).hidden = !ativa;
-    });
-    abas.forEach(b => b.addEventListener('click', () => {
-      if (b.dataset.aba === abaAtiva) painel.classList.toggle('recolhido');
-      else { abaAtiva = b.dataset.aba; painel.classList.remove('recolhido'); }
+    try {
+      abaAtiva = localStorage.getItem(CHAVE_ABA) || abaAtiva;
+      // o celular abre sempre no que interessa na rua: os ônibus, se houver pontos salvos
+      if (celular.matches) abaAtiva = JSON.parse(localStorage.getItem('monitor-sp-onibus') || '{}').pontos?.length || /onibus=/.test(location.hash) ? 'onibus' : 'linhas';
+      else if (localStorage.getItem(CHAVE_PAINEL) === '1') $('mapa-linhas').classList.add('recolhido');
+    } catch (e) {}
+    abas().forEach(b => b.addEventListener('click', () => {
+      if (b.dataset.aba !== abaAtiva) return abrirAba(b.dataset.aba);
+      $('mapa-linhas').classList.toggle('recolhido'); // a aba aberta, clicada de novo, recolhe o painel
       mostrarAba();
-      try { localStorage.setItem(CHAVE_PAINEL, painel.classList.contains('recolhido') ? '1' : '0'); localStorage.setItem(CHAVE_ABA, abaAtiva); } catch (e) {}
     }));
+    celular.addEventListener('change', mostrarAba);
     mostrarAba();
     document.querySelectorAll('.camada-btn').forEach(b => b.addEventListener('click', () => {
       camadas[b.dataset.camada] = !camadas[b.dataset.camada];
@@ -955,7 +954,7 @@ window.MapaSP = (() => {
   }
 
   // ---------------------------------------------------------- aviões e helicópteros
-  const mapaVisivel = () => !$('col-mapa')?.classList.contains('col-oculta');
+  const mapaVisivel = () => !(celular.matches && document.body.dataset.aba === 'mais');
 
   async function atualizarAvioes() {
     if (!map || !camadas.avioes || document.hidden || !mapaVisivel()) return;
@@ -1002,7 +1001,7 @@ window.MapaSP = (() => {
   // posição estimada agora: anda a partir da última leitura com velocidade e rumo (até 60 s)
   function posicaoEstimada(a, agora) {
     if (a.solo || !a.gs) return a.pos;
-    const s = Math.min((agora - a.tPos) / 1000, 60);
+    const s = Math.min((agora - a.tPos) / 1000, 90);
     const m = a.gs * 0.514444 * s, r = a.rumo * Math.PI / 180;
     const [lon, lat] = a.pos;
     return [lon + m * Math.sin(r) / (111320 * Math.cos(lat * Math.PI / 180)), lat + m * Math.cos(r) / 111320];
@@ -1136,14 +1135,16 @@ window.MapaSP = (() => {
     configurarControles();
     renderizarFontes();
     tocarRadar(true);
+    const vistaDoLink = /mapa=/.test(location.hash); // o MapLibre passa a escrever aí assim que abre
     map = new maplibregl.Map({
       container: 'mapa',
       style: escuro() ? ESTILOS.escuro : ESTILOS.claro,
-      center: CENTRO, zoom: window.innerWidth <= 680 ? 9.6 : 10.4, pitch: 0,
+      center: CENTRO, zoom: celular.matches ? 9.8 : 10.4,
       maxBounds: [[-48.2, -24.6], [-45.2, -22.6]], minZoom: 8,
       attributionControl: { compact: true, customAttribution: '<a href="https://www.rainviewer.com/" target="_blank">RainViewer</a>' },
       hash: 'mapa', // #mapa=zoom/lat/lon/rumo/inclinação: dá para compartilhar uma vista
-      cooperativeGestures: window.matchMedia('(hover: none)').matches,
+      // no tablet a página rola, então mover o mapa pede dois dedos; no celular ela não rola
+      cooperativeGestures: !celular.matches && window.matchMedia('(hover: none)').matches,
     });
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
     const gps = new maplibregl.GeolocateControl({
@@ -1161,6 +1162,8 @@ window.MapaSP = (() => {
     });
     gps.on('error', () => showToast('Não foi possível obter sua localização'));
     map.on('style.load', () => { if (geo) montarCamadas(); });
+    // no celular, o crédito aparece aberto e se recolhe no botão (i)
+    if (celular.matches) setTimeout(() => document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'), 6000);
     configurarInteracao();
     try {
       await carregarGeo();
@@ -1170,7 +1173,8 @@ window.MapaSP = (() => {
     }
     OnibusSP.iniciar({ esc, css, hhmm, mapa: () => map, popup: abrirPopup, fontes: renderizarFontes, aviso: showToast,
       ligada: () => camadas.onibus, visivel: mapaVisivel,
-      margens: () => window.innerWidth > 680 ? { top: 70, bottom: 120, left: 330, right: 60 } : { top: 240, bottom: 150, left: 30, right: 50 } });
+      enquadrarSozinho: () => celular.matches && !vistaDoLink,
+      margens: () => celular.matches ? { top: 40, bottom: 30, left: 40, right: 110 } : { top: 70, bottom: 120, left: 330, right: 60 } });
     if (map.isStyleLoaded()) montarCamadas();
     renderizarPainelLinhas();
     aplicarCamadas();
@@ -1199,5 +1203,5 @@ window.MapaSP = (() => {
     map.setStyle(escuro() ? ESTILOS.escuro : ESTILOS.claro, { diff: false });
   }
 
-  return { iniciar, atualizar, tema, get mapa() { return map; } };
+  return { iniciar, atualizar, tema, abrirAba, get mapa() { return map; } };
 })();

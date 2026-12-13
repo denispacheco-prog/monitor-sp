@@ -80,8 +80,8 @@ window.OnibusSP = (() => {
     return Math.max(0, d);
   }
 
-  async function buscarPrevisoes(p) {
-    await Promise.all(p.linhas.map(async ([linha, sl]) => {
+  async function buscarPrevisoes(p, rodando) {
+    await Promise.all(p.linhas.filter(([l]) => rodando.has(l)).map(async ([linha, sl]) => {
       const lista = [], d = await dadosDe(linha), agora = Date.now();
       for (const r of await Promise.all((await codigosDoSentido(linha, sl)).map(cl => consultar('Previsao', { codigoParada: p.cp, codigoLinha: cl }))))
         for (const l of r.p?.l || [])
@@ -100,9 +100,9 @@ window.OnibusSP = (() => {
     veiculos.set(prefixo, { linha, destino, acessivel: v.a, visto: new Date(v.ta).getTime(), de: antes ? posicaoAgora(antes, agora) : [v.px, v.py], para: [v.px, v.py], t0: agora });
   }
 
-  async function buscarPosicoes() {
+  async function buscarPosicoes(rodando) {
     const vistos = new Set(), agora = Date.now();
-    await Promise.all(linhasUsadas().map(async linha => {
+    await Promise.all([...rodando].map(async linha => {
       const [d, c] = await Promise.all([dadosDe(linha), codigosDe(linha)]);
       await Promise.all(Object.entries(c).map(async ([sl, cl]) => {
         const destino = d.s.length > 1 ? d.s.find(s => s.sl === +sl)?.dest || '' : d.nome;
@@ -125,10 +125,16 @@ window.OnibusSP = (() => {
       return true;
     };
     const pontos = cfg.pontos.filter(p => vence(p.cp, p.per === periodoAgora() || !p.per ? RITMO.pontoDoPeriodo : RITMO.outroPonto));
-    const tarefas = pontos.map(buscarPrevisoes);
-    if (ctx.ligada() && vence('posicoes', RITMO.posicoes)) tarefas.push(buscarPosicoes());
-    if (!tarefas.length) return;
+    const posicoes = ctx.ligada() && vence('posicoes', RITMO.posicoes);
+    if (!pontos.length && !posicoes) return;
     buscando = true;
+    // linha fora do horário não gasta consulta, e o que sobrou dela sai da tela
+    const rodando = new Set();
+    for (const l of linhasUsadas()) { const d = await dadosDe(l).catch(() => null); if (!d || circula(d)) rodando.add(l); }
+    for (const p of cfg.pontos) for (const [l] of p.linhas) if (!rodando.has(l)) chegadas.delete(`${p.cp}|${l}`);
+    for (const [p, v] of veiculos) if (!rodando.has(v.linha)) veiculos.delete(p);
+    const tarefas = pontos.map(p => buscarPrevisoes(p, rodando));
+    if (posicoes) tarefas.push(buscarPosicoes(rodando));
     const falha = (await Promise.allSettled(tarefas)).find(x => x.status === 'rejected');
     erro = falha ? falha.reason.message : '';
     fonte = falha ? fonte || false : new Date();
@@ -136,6 +142,33 @@ window.OnibusSP = (() => {
     if (!escolha) renderizar();
     desenhar(Date.now());
     ctx.fontes();
+    if (!enquadrado) enquadrar();
+  }
+
+  // No celular, o mapa abre no seu ponto da hora com os dois próximos ônibus à vista
+  let enquadrado = false;
+  function enquadrar() {
+    enquadrado = true;
+    const p = cfg.pontos.find(x => x.per === periodoAgora()) || cfg.pontos[0];
+    if (!p || !ctx.enquadrarSozinho()) return;
+    const vem = p.linhas.flatMap(([l]) => chegadas.get(`${p.cp}|${l}`) || []).sort((a, b) => minutosAte(a.hora) - minutosAte(b.hora))
+      .map(c => veiculos.get(c.prefixo)).filter(Boolean).slice(0, 2);
+    if (!vem.length) return;
+    const b = new maplibregl.LngLatBounds(p.pos, p.pos);
+    vem.forEach(v => b.extend(v.para));
+    map.fitBounds(b, { padding: ctx.margens(), maxZoom: 14.5, duration: 900 });
+  }
+
+  // ---------------------------------------------------------- tabela de horários
+  // As viagens depois da meia-noite são do dia anterior: o dia de operação vira às 3h.
+  const VIRADA = 3;
+  const horaHoje = () => { const a = new Date(), h = a.getHours(); return { h, dia: (a.getDay() + 6 - (h < VIRADA ? 1 : 0)) % 7 }; };
+  const tabelaCompleta = s => s.freq.filter(Boolean).length >= 6; // em algumas linhas o GTFS traz só umas poucas horas
+  // a linha roda agora, com uma hora de folga para cada lado? Sem tabela confiável, vale o dia
+  function circula(d) {
+    const { h, dia } = horaHoje();
+    const roda = (s, x, deDia) => s.dias[deDia % 7] === '1' && (!tabelaCompleta(s) || s.freq[x % 24] > 0);
+    return d.s.some(s => roda(s, h, dia) || roda(s, h + 1, h === VIRADA - 1 ? dia + 1 : dia) || roda(s, h + 23, h === VIRADA ? dia + 6 : dia));
   }
 
   // ---------------------------------------------------------- painel
@@ -145,14 +178,15 @@ window.OnibusSP = (() => {
     // a rua vale mais que a tabela
     const naRua = [...veiculos.values()].filter(v => v.linha === d.l).length;
     if (naRua) return `nenhum chegando · ${naRua} na rua`;
-    if (s.freq.filter(Boolean).length < 6) return 'nenhum chegando agora'; // tabela incompleta em algumas linhas
-    const agora = new Date(), hoje = (agora.getDay() + 6) % 7, h = agora.getHours();
-    const primeira = s.freq.findIndex(Boolean);
+    if (!tabelaCompleta(s)) return 'nenhum chegando agora';
+    const { h, dia: hoje } = horaHoje();
+    const doDia = s.freq.map((f, x) => f && x >= VIRADA ? x : 0).filter(Boolean);
     if (s.dias[hoje] === '1' && s.freq[h]) return `previsto a cada ${s.freq[h]} min neste horário`;
-    if (s.dias[hoje] === '1' && s.freq.findIndex((f, i) => f && i > h) > 0) return `volta a circular por volta das ${s.freq.findIndex((f, i) => f && i > h)}h`;
+    const volta = h >= VIRADA && doDia.find(x => x > h);
+    if (s.dias[hoje] === '1' && volta) return `volta a circular por volta das ${volta}h`;
     for (let i = 1; i <= 7; i++) {
       const dia = (hoje + i) % 7;
-      if (s.dias[dia] === '1') return `${s.dias[hoje] === '1' ? 'encerrada por hoje' : 'sem viagens hoje'} · volta ${i === 1 ? 'amanhã' : DIAS[dia]} às ${primeira}h`;
+      if (s.dias[dia] === '1') return `${s.dias[hoje] === '1' ? 'encerrada por hoje' : 'sem viagens hoje'} · volta ${i > 1 ? DIAS[dia] : h < VIRADA ? 'hoje' : 'amanhã'} às ${doDia[0]}h`;
     }
     return '';
   }
