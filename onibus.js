@@ -20,7 +20,7 @@ window.OnibusSP = (() => {
   let ctx = null, map = null;
   let cfg = { pontos: [] };          // [{ cp, nome, end, pos, per, linhas: [[linha, sentido]] }]
   let chegadas = new Map();          // "cp|linha" -> [{ hora, min, prefixo, acessivel, destino }]
-  let veiculos = new Map();          // prefixo -> { linha, destino, de, para, t0, visto, acessivel }
+  let veiculos = new Map();          // prefixo -> { linha, sl, destino, de, para, t0, visto, acessivel }
   let fonte = null, erro = '', ultimoUso = Date.now(), ultimas = {}, buscando = false;
   let editando = false, escolha = null; // escolha: { etapa: 'linha' | 'ponto', linha, dados, filtro }
   let indice = null;
@@ -51,6 +51,7 @@ window.OnibusSP = (() => {
     if (!r.ok) throw new Error('ponte ' + r.status);
     const d = await r.json();
     if (d?.erro) throw new Error(d.erro);
+    if (d?.hr) acertarRelogio(d.hr);
     return d;
   }
   let codigos = {};
@@ -73,11 +74,21 @@ window.OnibusSP = (() => {
     return d.s.length === 1 ? Object.values(c) : [c[sl]].filter(Boolean);
   }
 
+  // O relógio do aparelho pode estar errado: os minutos contam pela hora que a SPTrans manda.
+  // Ela vem sem segundos e pode ter ficado uns 20 s no cache da ponte, por isso a folga.
+  const DIA = 86400000, FOLGA = 80000;
+  let desvio = 0; // ms a somar ao relógio do aparelho
+  const agoraSP = () => Date.now() + desvio;
+  const horaSP = ms => (ms - 3 * 3600000) % DIA; // ms desde a meia-noite de São Paulo (UTC-3)
+  const emMs = hhmm => { const [h, m] = hhmm.split(':').map(Number); return (h * 60 + m) * 60000; };
+  const voltaDoDia = d => d < -DIA / 2 ? d + DIA : d > DIA / 2 ? d - DIA : d;
+  function acertarRelogio(hr) {
+    const minimo = voltaDoDia(emMs(hr) - horaSP(Date.now()));
+    if (Number.isFinite(minimo)) desvio = Math.min(Math.max(desvio, minimo), minimo + FOLGA);
+  }
   function minutosAte(hhmm) {
-    const [h, m] = hhmm.split(':').map(Number), agora = new Date();
-    let d = h * 60 + m - agora.getHours() * 60 - agora.getMinutes();
-    if (d < -720) d += 1440;
-    return Math.max(0, d);
+    const agora = Math.floor(horaSP(agoraSP()) / 60000) * 60000;
+    return Math.max(0, voltaDoDia(emMs(hhmm) - agora) / 60000);
   }
 
   async function buscarPrevisoes(p, rodando) {
@@ -90,14 +101,15 @@ window.OnibusSP = (() => {
             if (lista.some(x => x.prefixo === prefixo)) continue;
             lista.push({ hora: v.t, prefixo, acessivel: v.a, destino: l.sl === 1 ? l.lt0 : l.lt1 });
             // a previsão já traz a posição de quem está vindo
-            if (v.px) anotarVeiculo(prefixo, linha, d.s.length > 1 ? d.s.find(s => s.sl === sl)?.dest || '' : d.nome, v, agora);
+            if (v.px) anotarVeiculo(prefixo, linha, d.s.length > 1 ? sl : 0, d.s.length > 1 ? d.s.find(s => s.sl === sl)?.dest || '' : d.nome, v, agora);
           }
       chegadas.set(`${p.cp}|${linha}`, lista.sort((a, b) => minutosAte(a.hora) - minutosAte(b.hora)));
     }));
   }
-  function anotarVeiculo(prefixo, linha, destino, v, agora) {
+  // sl 0: linha circular, em que o sentido não separa quem passa no ponto de quem não passa
+  function anotarVeiculo(prefixo, linha, sl, destino, v, agora) {
     const antes = veiculos.get(prefixo);
-    veiculos.set(prefixo, { linha, destino, acessivel: v.a, visto: new Date(v.ta).getTime(), de: antes ? posicaoAgora(antes, agora) : [v.px, v.py], para: [v.px, v.py], t0: agora });
+    veiculos.set(prefixo, { linha, sl, destino, acessivel: v.a, visto: new Date(v.ta).getTime(), de: antes ? posicaoAgora(antes, agora) : [v.px, v.py], para: [v.px, v.py], t0: agora });
   }
 
   async function buscarPosicoes(rodando) {
@@ -107,9 +119,9 @@ window.OnibusSP = (() => {
       await Promise.all(Object.entries(c).map(async ([sl, cl]) => {
         const destino = d.s.length > 1 ? d.s.find(s => s.sl === +sl)?.dest || '' : d.nome;
         for (const v of (await consultar('Posicao/Linha', { codigoLinha: cl })).vs || []) {
-          if (agora - new Date(v.ta) > 600000) continue; // sinal de mais de 10 min atrás
+          if (agoraSP() - new Date(v.ta) > 600000) continue; // sinal de mais de 10 min atrás
           vistos.add(String(v.p));
-          anotarVeiculo(String(v.p), linha, destino, v, agora);
+          anotarVeiculo(String(v.p), linha, d.s.length > 1 ? +sl : 0, destino, v, agora);
         }
       }));
     }));
@@ -137,7 +149,7 @@ window.OnibusSP = (() => {
     if (posicoes) tarefas.push(buscarPosicoes(rodando));
     const falha = (await Promise.allSettled(tarefas)).find(x => x.status === 'rejected');
     erro = falha ? falha.reason.message : '';
-    fonte = falha ? fonte || false : new Date();
+    fonte = falha ? fonte || false : new Date(agoraSP());
     buscando = false;
     if (!escolha) renderizar();
     desenhar(Date.now());
@@ -159,6 +171,42 @@ window.OnibusSP = (() => {
     map.fitBounds(b, { padding: ctx.margens(), maxZoom: 14.5, duration: 900 });
   }
 
+  // ---------------------------------------------------------- sentido e distância
+  // os sentidos que interessam agora: os dos pontos deste período ou, se a linha não está neles, os de todos
+  function sentidosDe(linha) {
+    const de = ps => ps.flatMap(p => p.linhas.filter(l => l[0] === linha).map(l => l[1]));
+    const agora = de(cfg.pontos.filter(p => !p.per || p.per === periodoAgora()));
+    return new Set(agora.length ? agora : de(cfg.pontos));
+  }
+  const noSentido = (v, sentidos) => !v.sl || sentidos.has(v.sl);
+
+  // Trechos do trajeto a até `raio` km de um lugar: [{ km: distância desde o início, fora }]
+  function noTrajeto(s, [x, y], raio) {
+    const achados = [], pts = s.pts ||= tracado(s), kx = 111.3 * Math.cos(y * Math.PI / 180), ky = 110.9;
+    let km = 0, perto = null;
+    for (let i = 1; i < pts.length; i++) {
+      const ax = (pts[i - 1][0] - x) * kx, ay = (pts[i - 1][1] - y) * ky, dx = (pts[i][0] - x) * kx - ax, dy = (pts[i][1] - y) * ky - ay;
+      const n = Math.hypot(dx, dy), f = n ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (n * n))) : 0;
+      const fora = Math.hypot(ax + f * dx, ay + f * dy);
+      if (fora > raio) perto = null;
+      else if (!perto) achados.push(perto = { km: km + f * n, fora });
+      else if (fora < perto.fora) { perto.km = km + f * n; perto.fora = fora; }
+      km += n;
+    }
+    return achados;
+  }
+  // Distância pelo trajeto até o ônibus mais próximo que ainda vai passar no ponto. Onde o trajeto
+  // passa duas vezes pelo mesmo lugar não dá para saber em qual das voltas ele está: fica de fora.
+  function distanciaDoProximo(d, s, p) {
+    if (d.s.length === 1) return null;
+    const paradas = noTrajeto(s, p.pos, 0.08);
+    if (paradas.length !== 1) return null;
+    const faltam = [...veiculos.values()].filter(v => v.linha === d.l && v.sl === s.sl).map(v => noTrajeto(s, v.para, 0.1))
+      .filter(x => x.length === 1).map(x => paradas[0].km - x[0].km).filter(km => km > 0.05);
+    return faltam.length ? Math.min(...faltam) : null;
+  }
+  const emKm = km => km < 0.95 ? `${Math.round(km * 10) * 100} m` : `${km.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} km`;
+
   // ---------------------------------------------------------- tabela de horários
   // As viagens depois da meia-noite são do dia anterior: o dia de operação vira às 3h.
   const VIRADA = 3;
@@ -173,11 +221,14 @@ window.OnibusSP = (() => {
 
   // ---------------------------------------------------------- painel
   // o que o GTFS prevê para a linha agora, para quando não há ônibus a caminho
-  function horario(d, sl) {
+  function horario(d, sl, p) {
     const s = d.s.find(x => x.sl === sl) || d.s[0];
-    // a rua vale mais que a tabela
-    const naRua = [...veiculos.values()].filter(v => v.linha === d.l).length;
+    // a rua vale mais que a tabela, e a SPTrans deixa alguns ônibus sem previsão
+    const falta = distanciaDoProximo(d, s, p);
+    if (falta !== null) return `a ${emKm(falta)}, sem previsão`;
+    const daLinha = [...veiculos.values()].filter(v => v.linha === d.l), naRua = daLinha.filter(v => noSentido(v, new Set([sl]))).length;
     if (naRua) return `nenhum chegando · ${naRua} na rua`;
+    if (daLinha.length) return 'nenhum neste sentido agora';
     if (!tabelaCompleta(s)) return 'nenhum chegando agora';
     const { h, dia: hoje } = horaHoje();
     const doDia = s.freq.map((f, x) => f && x >= VIRADA ? x : 0).filter(Boolean);
@@ -224,7 +275,7 @@ window.OnibusSP = (() => {
           const d = dados.get(linha);
           const destino = destinoDe(d, sl, cs[0]);
           const quando = cs.length ? (cs[0].min < 1 ? '<strong>chegando</strong>' : `<strong>${cs[0].min}</strong> min`) : '<span class="onibus-sem">—</span>';
-          const sub = cs.length > 1 ? `depois ${cs.slice(1, 3).map(c => c.min).join(' e ')} min` : cs.length ? `às ${cs[0].hora}` : fonte === null ? 'buscando…' : erro ? 'sem resposta da SPTrans' : d ? horario(d, sl) : '';
+          const sub = cs.length > 1 ? `depois ${cs.slice(1, 3).map(c => c.min).join(' e ')} min` : cs.length ? `às ${cs[0].hora}` : fonte === null ? 'buscando…' : erro ? 'sem resposta da SPTrans' : d ? horario(d, sl, p) : '';
           return `<div class="onibus-linha">${chip(linha)}<span class="linha-txt"><span class="linha-nome">${ctx.esc(destino)}</span><span class="linha-sit">${ctx.esc(sub)}</span></span>
             ${editando ? `<button class="onibus-x" data-acao="remover" data-cp="${p.cp}" data-linha="${ctx.esc(linha)}" aria-label="Remover ${ctx.esc(linha)}">✕</button>` : `<span class="onibus-min">${quando}</span>`}</div>`;
         }).join('')}</section>`;
@@ -369,13 +420,13 @@ window.OnibusSP = (() => {
     // os que vão passar no seu ponto ficam maiores e com o tempo ao lado
     map.addLayer({ id: 'onibus', type: 'circle', source: 'onibus', layout: { visibility: vis, 'circle-sort-key': ['get', 'ordem'] },
       paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, ['case', ['get', 'vem'], 8, 4], 14, ['case', ['get', 'vem'], 12, 9]],
-        'circle-color': ['get', 'cor'], 'circle-stroke-color': fundo, 'circle-stroke-width': 1.5, 'circle-opacity': ['case', ['get', 'vem'], 1, 0.75] } });
+        'circle-color': ['get', 'cor'], 'circle-stroke-color': fundo, 'circle-stroke-width': 1.5, 'circle-opacity': ['case', ['get', 'vem'], 1, ['get', 'contrario'], 0.3, 0.75], 'circle-stroke-opacity': ['case', ['get', 'contrario'], 0.4, 1] } });
     map.addLayer({ id: 'onibus-icone', type: 'symbol', source: 'onibus', layout: { visibility: vis, 'icon-image': 'icone-onibus', 'icon-allow-overlap': true, 'icon-ignore-placement': true,
-        'icon-size': ['interpolate', ['linear'], ['zoom'], 10, ['case', ['get', 'vem'], 0.32, 0.01], 14, ['case', ['get', 'vem'], 0.5, 0.36]] }, paint: { 'icon-color': '#ffffff' } });
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 10, ['case', ['get', 'vem'], 0.32, 0.01], 14, ['case', ['get', 'vem'], 0.5, 0.36]] }, paint: { 'icon-color': '#ffffff', 'icon-opacity': ['case', ['get', 'contrario'], 0.5, 1] } });
     map.addLayer({ id: 'onibus-rotulo', type: 'symbol', source: 'onibus', layout: { visibility: vis,
         'text-field': ['step', ['zoom'], ['case', ['get', 'vem'], ['get', 'rotulo'], ''], 12.5, ['get', 'rotulo']], 'text-font': ['Noto Sans Regular'], 'text-size': 11,
         'text-anchor': 'left', 'text-offset': [1.3, 0], 'text-optional': true },
-      paint: { 'text-color': texto, 'text-halo-color': fundo, 'text-halo-width': 1.6 } });
+      paint: { 'text-opacity': ['case', ['get', 'contrario'], 0.45, 1], 'text-color': texto, 'text-halo-color': fundo, 'text-halo-width': 1.6 } });
     desenharFixos(); desenharEscolha(); desenhar(Date.now());
   }
 
@@ -406,9 +457,10 @@ window.OnibusSP = (() => {
       const cp = +k.split('|')[0], min = minutosAte(c.hora);
       if (!vindo.has(c.prefixo) || cp === primeiro?.cp) vindo.set(c.prefixo, min);
     }
+    const sentidos = new Map(linhasUsadas().map(l => [l, sentidosDe(l)]));
     fonteMapa.setData(colecao([...veiculos].map(([prefixo, v]) => {
       const min = vindo.get(prefixo), vem = min !== undefined;
-      return ponto(posicaoAgora(v, agora), { prefixo, cor: corDe(v.linha), vem, ordem: vem ? 1 : 0, rotulo: vem ? `${v.linha} · ${min < 1 ? 'chegando' : min + ' min'}` : v.linha });
+      return ponto(posicaoAgora(v, agora), { prefixo, cor: corDe(v.linha), vem, contrario: !vem && !noSentido(v, sentidos.get(v.linha) || new Set()), ordem: vem ? 1 : 0, rotulo: vem ? `${v.linha} · ${min < 1 ? 'chegando' : min + ' min'}` : v.linha });
     })));
   }
   function animar(agora) {
@@ -430,7 +482,7 @@ window.OnibusSP = (() => {
       const v = veiculos.get(b.properties.prefixo);
       if (!v) return false;
       const passa = cfg.pontos.flatMap(p => p.linhas.map(([l]) => ({ p, c: (chegadas.get(`${p.cp}|${l}`) || []).find(c => c.prefixo === b.properties.prefixo) }))).filter(x => x.c);
-      const seg = Math.round((Date.now() - v.visto) / 1000);
+      const seg = Math.round((agoraSP() - v.visto) / 1000);
       ctx.popup(posicaoAgora(v, Date.now()), `<div class="pop-sub">Ônibus ${ctx.esc(b.properties.prefixo)}</div>
         <div class="pop-titulo">${chip(v.linha)}</div><div class="pop-corpo">${ctx.esc(v.destino)}</div>
         ${passa.length ? `<dl class="pop-tempo">${passa.map(x => `<dt>${ctx.esc(x.p.nome)}</dt><dd>${x.c.hora}</dd>`).join('')}</dl>` : ''}

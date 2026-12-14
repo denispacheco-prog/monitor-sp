@@ -1161,7 +1161,10 @@ window.MapaSP = (() => {
       abrirPopupLocal([pos.coords.longitude, pos.coords.latitude], pos.coords.accuracy);
     });
     gps.on('error', () => showToast('Não foi possível obter sua localização'));
-    map.on('style.load', () => { if (geo) montarCamadas(); });
+    // o estilo pode chegar antes dos dados; isStyleLoaded() não serve para saber, porque volta a
+    // false enquanto os blocos do mapa carregam
+    let estiloPronto = false;
+    map.on('style.load', () => { estiloPronto = true; if (geo) montarCamadas(); });
     // no celular, o crédito aparece aberto e se recolhe no botão (i)
     if (celular.matches) setTimeout(() => document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'), 6000);
     configurarInteracao();
@@ -1175,7 +1178,7 @@ window.MapaSP = (() => {
       ligada: () => camadas.onibus, visivel: mapaVisivel,
       enquadrarSozinho: () => celular.matches && !vistaDoLink,
       margens: () => celular.matches ? { top: 40, bottom: 30, left: 40, right: 110 } : { top: 70, bottom: 120, left: 330, right: 60 } });
-    if (map.isStyleLoaded()) montarCamadas();
+    if (estiloPronto) montarCamadas();
     renderizarPainelLinhas();
     aplicarCamadas();
     atualizar();
