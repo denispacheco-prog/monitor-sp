@@ -74,6 +74,8 @@ body.dark-theme .aba-selo.grave { color: #151b23; }
 .atencao-numeros span { font-size: 10.5px; color: var(--text-muted); }
 .atencao-item { grid-template-columns: 4px minmax(0, 1fr); gap: 10px; }
 .atencao-item .linha-sit { white-space: normal; }
+a.atencao-item { text-decoration: none; }
+.atencao-grupo { padding: 8px 6px 3px; font-size: 10.5px; font-weight: 600; color: var(--text-muted); }
 .atencao-barra { align-self: stretch; border-radius: 2px; background: var(--st-neutro); }
 .atencao-barra.n-atencao { background: var(--st-atencao); }
 .atencao-barra.n-grave { background: var(--st-grave); }
@@ -138,7 +140,7 @@ body.dark-theme .maplibregl-ctrl-group button.maplibregl-ctrl-geolocate-backgrou
 .maplibregl-user-location-accuracy-circle { background-color: color-mix(in srgb, var(--accent) 18%, transparent); }
 
 /* Notícias no popup e contador por linha */
-.pop-noticias { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; max-height: 260px; overflow-y: auto; scrollbar-width: thin; }
+.pop-noticias { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; max-height: 260px; overflow: hidden auto; scrollbar-width: thin; }
 .pop-noticias a { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; margin: 0 -8px; border-radius: 6px; text-decoration: none; color: var(--text-main); font-size: 12px; font-weight: 600; line-height: 1.35; }
 .pop-noticias a:hover { background: var(--bg-item-hover); }
 .pop-noticias small { font-size: 10.5px; font-weight: 500; color: var(--text-muted); }

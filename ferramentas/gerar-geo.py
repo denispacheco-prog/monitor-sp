@@ -1,6 +1,7 @@
 """Gera os GeoJSON estáticos do mapa a partir do OpenStreetMap (Overpass).
 
-    python ferramentas/gerar-geo.py
+    python ferramentas/gerar-geo.py          (tudo)
+    python ferramentas/gerar-geo.py --vias   (só as ruas e avenidas do lugares.json)
 
 Saída em dados/: linhas.geojson (metrô, monotrilho e trens), estacoes.geojson,
 distritos.geojson (os 96 distritos do município) e lugares.json (o dicionário
@@ -234,9 +235,101 @@ APELIDOS = {
     "Congonhas": "Aeroporto de Congonhas", "Ibirapuera": "Parque Ibirapuera",
     "Faria Lima": "Avenida Brigadeiro Faria Lima", "Berrini": "Avenida Engenheiro Luís Carlos Berrini",
     "Praça da Sé": "Praça da Sé", "Catedral da Sé": "Praça da Sé", "Estação da Luz": "Bairro da Luz",
-    "Avenida Paulista": "Avenida Paulista", "Rua 25 de Março": "Rua 25 de Março",
+    "Avenida Paulista": "Avenida Paulista",
     "Pacaembu": "Estádio do Pacaembu", "Interlagos": "Autódromo de Interlagos",
 }
+
+# Ruas e avenidas que aparecem no noticiário: nome usado pela imprensa -> nomes no
+# OpenStreetMap, que às vezes são outros ("Rua Vinte e Cinco de Março").
+# Sem a Avenida Tiradentes: a de Guarulhos também é notícia e cairia no Bom Retiro.
+VIAS = {
+    "Rua 25 de Março": ["Rua Vinte e Cinco de Março"],
+    "Avenida 23 de Maio": ["Avenida Vinte e Três de Maio", "Avenida 23 de Maio"],
+    "Avenida 9 de Julho": ["Avenida Nove de Julho"],
+    "Radial Leste": ["Avenida Alcântara Machado"],
+    "Avenida Anhaia Mello": ["Avenida Professor Luiz Ignácio Anhaia Mello"],
+    "Avenida Francisco Morato": ["Avenida Professor Francisco Morato"],
+    "Avenida Teotônio Vilela": ["Avenida Senador Teotônio Vilela"],
+    "Avenida Roberto Marinho": ["Avenida Jornalista Roberto Marinho"],
+    **{nome: [nome] for nome in (
+        "Ladeira Porto Geral", "Rua da Consolação", "Rua José Paulino", "Rua Santa Ifigênia",
+        "Rua Teodoro Sampaio", "Rua Cardeal Arcoverde", "Rua Haddock Lobo", "Rua Barão de Itapetininga",
+        "Praça da República", "Largo da Concórdia", "Largo do Arouche",
+        "Avenida do Estado", "Avenida Cruzeiro do Sul", "Avenida Brigadeiro Luís Antônio",
+        "Avenida Sapopemba", "Avenida Aricanduva", "Avenida Jacu-Pêssego", "Avenida Interlagos",
+        "Avenida Inajar de Souza", "Avenida dos Bandeirantes", "Avenida Giovanni Gronchi",
+        "Avenida Washington Luís", "Avenida Corifeu de Azevedo Marques", "Avenida Doutor Arnaldo",
+        "Avenida Sumaré", "Avenida Pacaembu", "Avenida Guarapiranga",
+        "Avenida Ragueb Chohfi", "Avenida Marechal Tito", "Avenida das Nações Unidas",
+        "Avenida Salim Farah Maluf", "Avenida Celso Garcia", "Avenida Rangel Pestana",
+        "Avenida Ibirapuera", "Estrada do M'Boi Mirim", "Estrada de Itapecerica")},
+}
+# Longas demais para um alfinete exato: o mapa avisa que o ponto é aproximado.
+VIAS_LONGAS = {
+    "Marginal Pinheiros": ["Marginal Pinheiros (Local)", "Marginal Pinheiros (Expressa)"],
+    "Marginal Tietê": ["Marginal Tietê (Local)", "Marginal Tietê (Central)", "Marginal Tietê (Expressa)"],
+}
+APELIDOS_VIAS = {
+    "25 de Março": "Rua 25 de Março", "23 de Maio": "Avenida 23 de Maio", "Avenida Nove de Julho": "Avenida 9 de Julho",
+    "Avenida Radial Leste": "Radial Leste", "Avenida Alcântara Machado": "Radial Leste",
+    "Avenida Professor Francisco Morato": "Avenida Francisco Morato",
+    "Avenida Senador Teotônio Vilela": "Avenida Teotônio Vilela",
+    "Avenida Jornalista Roberto Marinho": "Avenida Roberto Marinho",
+    "Avenida Faria Lima": "Avenida Brigadeiro Faria Lima", "Avenida Berrini": "Avenida Engenheiro Luís Carlos Berrini",
+}
+
+
+def dentro(lon, lat, geom):
+    """Ponto dentro de um Polygon ou MultiPolygon (regra par-ímpar)."""
+    ok = False
+    for pol in geom["coordinates"] if geom["type"] == "MultiPolygon" else [geom["coordinates"]]:
+        for anel in pol:
+            for (x1, y1), (x2, y2) in zip(anel, anel[1:]):
+                if (y1 > lat) != (y2 > lat) and lon < (x2 - x1) * (lat - y1) / (y2 - y1) + x1:
+                    ok = not ok
+    return ok
+
+
+def gerar_vias():
+    """Acrescenta VIAS, VIAS_LONGAS e APELIDOS_VIAS ao lugares.json que já existe."""
+    caminho = os.path.join(SAIDA, "lugares.json")
+    with open(caminho, encoding="utf8") as f:
+        lugares = {l[0]: l for l in json.load(f)}
+    with open(os.path.join(SAIDA, "distritos.geojson"), encoding="utf8") as f:
+        distritos = [d["geometry"] for d in json.load(f)["features"]]
+    nomes = sorted({n for d in (VIAS, VIAS_LONGAS) for osm in d.values() for n in osm})
+    trechos = {}
+    for i in range(0, len(nomes), 12):  # aos poucos: consulta grande dá 504
+        filtros = "".join(f'way["highway"]["name"="{n}"](-24.01,-46.83,-23.35,-46.36);' for n in nomes[i:i + 12])
+        for el in overpass(f"[out:json][timeout:60];({filtros});out center tags;")["elements"]:
+            c = el["center"]
+            if any(dentro(c["lon"], c["lat"], g) for g in distritos):
+                trechos.setdefault(el["tags"]["name"], []).append((c["lon"], c["lat"]))
+    for tipo, vias in (("via", VIAS), ("via-longa", VIAS_LONGAS)):
+        for nome, osm in vias.items():
+            pts = [p for n in osm for p in trechos.get(n, [])]
+            if not pts:
+                print(f"  sem trechos no OpenStreetMap: {nome}", file=sys.stderr)
+                continue
+            if tipo == "via":  # há ruas com o mesmo nome em outros bairros: fica a que tem mais trechos
+                viz = lambda p: [q for q in pts if math.hypot(p[0] - q[0], p[1] - q[1]) < 0.02]
+                pts = max((viz(p) for p in pts), key=len)
+            mlon, mlat = (sorted(p[k] for p in pts)[len(pts) // 2] for k in (0, 1))
+            lon, lat = min(pts, key=lambda p: math.hypot(p[0] - mlon, p[1] - mlat))
+            lugares[nome] = [nome, round(lon, 5), round(lat, 5), tipo]
+    for apelido, alvo in {**APELIDOS, **APELIDOS_VIAS}.items():
+        if alvo in lugares and apelido != alvo:  # o 5º campo junta as notícias dos dois nomes num alfinete só
+            lugares[apelido] = [apelido, *lugares[alvo][1:4], alvo]
+    salvar_lugares(lugares)
+
+
+def salvar_lugares(lugares):
+    # nomes mais longos primeiro, para a busca preferir "Rua 25 de Março" a "25 de Março"
+    lista = sorted(lugares.values(), key=lambda l: (-len(l[0]), l[0]))
+    caminho = os.path.join(SAIDA, "lugares.json")
+    with open(caminho, "w", encoding="utf8") as f:
+        json.dump(lista, f, ensure_ascii=False, separators=(",", ":"))
+    print(f"lugares.json: {len(lista)} nomes, {os.path.getsize(caminho) // 1024} KB")
 
 
 def gerar_lugares(local=None):
@@ -245,7 +338,7 @@ area["boundary"="administrative"]["admin_level"="8"]["name"="São Paulo"]->.sp;
 (
   node["place"~"^(suburb|quarter|neighbourhood)$"](area.sp);
   nwr["leisure"="park"]["name"~"^Parque (Ibirapuera|do Ibirapuera|Villa-Lobos|da Água Branca|do Carmo|da Aclimação|Trianon|da Independência|do Povo|Ecológico do Tietê|Anhanguera|da Cantareira|Burle Marx|da Juventude)"](area.sp);
-  way["highway"]["name"~"^(Avenida Paulista|Avenida Brigadeiro Faria Lima|Avenida 23 de Maio|Avenida Ipiranga|Avenida São João|Rua Augusta|Rua 25 de Março|Rua Oscar Freire|Avenida Rebouças|Avenida Engenheiro Luís Carlos Berrini|Avenida Santo Amaro|Avenida Radial Leste|Elevado Presidente João Goulart)$"](area.sp);
+  way["highway"]["name"~"^(Avenida Paulista|Avenida Brigadeiro Faria Lima|Avenida 23 de Maio|Avenida Ipiranga|Avenida São João|Rua Augusta|Rua Oscar Freire|Avenida Rebouças|Avenida Engenheiro Luís Carlos Berrini|Avenida Santo Amaro|Avenida Radial Leste|Elevado Presidente João Goulart)$"](area.sp);
   nwr["name"~"^(Praça da Sé|Vale do Anhangabaú|Aeroporto de Congonhas|Mercado Municipal de São Paulo|Allianz Parque|Neo Química Arena|Estádio do Morumbi|Estádio do Pacaembu|Theatro Municipal|Ceagesp|Autódromo de Interlagos|Sambódromo do Anhembi|Museu do Ipiranga|Edifício Copan|Pátio do Colégio)$"](area.sp);
 );
 out center tags;""", local)
@@ -282,15 +375,8 @@ out center tags;""", local)
     for nome, pts in pontos_via.items():  # um ponto por via: o trecho do meio
         pts.sort()
         por(nome, *pts[len(pts) // 2], "via")
-    for apelido, alvo in APELIDOS.items():
-        if alvo in lugares and apelido not in lugares:
-            _, lon, lat, tipo = lugares[alvo]
-            lugares[apelido] = [apelido, lon, lat, tipo]
-    lista = sorted(lugares.values(), key=lambda l: (-len(l[0]), l[0]))
-    caminho = os.path.join(SAIDA, "lugares.json")
-    with open(caminho, "w", encoding="utf8") as f:
-        json.dump(lista, f, ensure_ascii=False, separators=(",", ":"))
-    print(f"lugares.json: {len(lista)} nomes, {os.path.getsize(caminho) // 1024} KB")
+    salvar_lugares(lugares)
+    gerar_vias()
 
 
 def salvar(nome, feats):
@@ -302,6 +388,8 @@ def salvar(nome, feats):
 
 
 if __name__ == "__main__":
+    if "--vias" in sys.argv:
+        sys.exit(gerar_vias())
     # Opcional: JSONs do Overpass já baixados (linhas, distritos, lugares), para não consultar de novo
     arg = lambda i: sys.argv[i] if len(sys.argv) > i else None
     gerar_linhas(arg(1))

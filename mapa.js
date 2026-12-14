@@ -27,6 +27,8 @@ window.MapaSP = (() => {
   const TIPOS_HELI = /^(R22|R44|R66|AS50|AS55|AS65|AS32|EC20|EC30|EC35|EC45|EC55|EC75|H125|H130|H135|H145|H155|H160|H175|A109|A119|A139|A169|AW09|B06|B206|B407|B412|B429|B505|S76|S92|MI8)$/;
   const URL_READER = 'https://denispacheco-prog.github.io/reader/reader.json';
   const NOTICIAS_HORAS = 72;
+  const OCORRENCIAS_HORAS = 24;   // incêndio, desabamento etc. na aba Atenção
+  const NOTICIAS_OCULTA_MS = 900000; // com a camada desligada, o reader (600 KB) só serve às ocorrências
   // no celular o painel é outro (mapa.css): abas embaixo e só as camadas de mobilidade ligadas de início
   const celular = window.matchMedia('(max-width: 680px)');
   const CHAVE_CAMADAS = celular.matches ? 'monitor-sp-mapa-camadas-celular' : 'monitor-sp-mapa-camadas';
@@ -53,7 +55,7 @@ window.MapaSP = (() => {
   let alagamentos = [];           // pontos do CGE de hoje
   let regioesEnel = {}, pontosCGE = { ate: '', pontos: {}, cronicos: [] };
   let abaAtiva = 'linhas';
-  let noticiasPorLugar = new Map(), noticiasPorLinha = new Map();
+  let noticiasPorLugar = new Map(), noticiasPorLinha = new Map(), ocorrencias = [], lidoReader = 0;
   let camadas = { radar: true, linhas: true, energia: true, alagamentos: true, onibus: true, avioes: true, noticias: true, distritos: true };
   if (celular.matches) Object.assign(camadas, { avioes: false, noticias: false, distritos: false });
   try { Object.assign(camadas, JSON.parse(localStorage.getItem(CHAVE_CAMADAS) || '{}')); } catch (e) {}
@@ -731,7 +733,14 @@ window.MapaSP = (() => {
     });
     $('mapa-atencao-lista').addEventListener('click', e => {
       const b = e.target.closest('[data-distrito]'), l = e.target.closest('[data-linha]');
+      const o = e.target.closest('[data-ocorrencia]');
       if (l) return focarLinha(l.dataset.linha);
+      if (o) {
+        const { pos, tipo } = lugares.get(o.dataset.ocorrencia);
+        if (celular.matches) { abrirAba('mapa'); map.resize(); } // o painel cobriria o balão
+        map.flyTo({ center: pos, zoom: Math.max(map.getZoom(), tipo === 'via-longa' ? 12 : 14), duration: 1200 });
+        return abrirPopupNoticias(o.dataset.ocorrencia);
+      }
       if (!b) return;
       const f = geo.distritos.features.find(x => x.properties.nome === b.dataset.distrito);
       const centro = JSON.parse(f.properties.centro);
@@ -931,10 +940,10 @@ window.MapaSP = (() => {
     if (!geo) return;
     const itens = calcularAtencao();
     const linhas = geo.linhas.features.map(f => f.properties).filter(l => ['atencao', 'grave'].includes(statusDe(l.linha).nivel));
-    const grave = itens.some(i => i.pts >= 4) || linhas.some(l => statusDe(l.linha).nivel === 'grave');
-    const total = itens.length + linhas.length, selo = $('mapa-atencao-selo');
+    const grave = itens.some(i => i.pts >= 4) || linhas.some(l => statusDe(l.linha).nivel === 'grave') || ocorrencias.some(o => o.nivel === 'grave');
+    const total = itens.length + linhas.length + ocorrencias.length, selo = $('mapa-atencao-selo');
     selo.textContent = total || '✓';
-    selo.className = `aba-selo ${grave ? 'grave' : linhas.length || itens.some(i => i.pts >= 2) ? 'atencao' : total ? '' : 'ok'}`;
+    selo.className = `aba-selo ${grave ? 'grave' : linhas.length || ocorrencias.length || itens.some(i => i.pts >= 2) ? 'atencao' : total ? '' : 'ok'}`;
     const ativos = alagamentos.filter(a => a.ativo).length;
     const num = (v, rotulo) => `<div><strong>${v}</strong><span>${rotulo}</span></div>`;
     const html = [`<div class="atencao-numeros">${num(camadas.energia && fontes.energia ? milhar(energia.total) : '—', 'clientes sem luz')}${num(camadas.alagamentos && fontes.alagamentos ? ativos : '—', ativos === 1 ? 'alagamento ativo' : 'alagamentos ativos')}</div>`];
@@ -943,6 +952,14 @@ window.MapaSP = (() => {
       html.push(`<button class="linha-item alerta" data-linha="${l.linha}" title="${esc(s.descricao || s.texto)}">${chip(l.linha, l.cor)}
         <span class="linha-txt"><span class="linha-nome">${esc(l.nome)}</span><span class="linha-sit">${esc(s.texto)}</span></span><span class="st-icone st-${s.nivel}">${ST[s.nivel].icone}</span></button>`);
     });
+    if (ocorrencias.length) html.push(`<div class="atencao-grupo">Ocorrências na imprensa · ${OCORRENCIAS_HORAS} h</div>`);
+    ocorrencias.slice(0, 8).forEach(o => {
+      const miolo = `<span class="atencao-barra n-${o.nivel}"></span><span class="linha-txt"><span class="linha-nome">${esc(o.destaque.titulo)}</span>
+        <span class="linha-sit">${esc([o.lugar || 'sem local no mapa', o.n > 1 ? `${o.n} notícias` : o.destaque.fonte, relativo(o.data)].join(' · '))}</span></span>`;
+      html.push(o.lugar ? `<button class="linha-item atencao-item" data-ocorrencia="${esc(o.lugar)}" title="Ver no mapa">${miolo}</button>`
+        : `<a class="linha-item atencao-item" href="${esc(o.destaque.link)}" target="_blank" rel="noopener" title="Abrir a notícia">${miolo}</a>`);
+    });
+    if (ocorrencias.length && itens.length) html.push('<div class="atencao-grupo">Distritos</div>');
     itens.slice(0, 14).forEach(i => {
       const n = i.pts >= 4 ? 'grave' : i.pts >= 2 ? 'atencao' : 'leve';
       html.push(`<button class="linha-item atencao-item" data-distrito="${esc(i.nome)}" title="Ir para ${esc(i.nome)}">
@@ -1041,43 +1058,84 @@ window.MapaSP = (() => {
 
   // ---------------------------------------------------------- notícias do reader
   function prepararLugares(lista) {
+    // o 5º campo é o nome principal de um apelido ("25 de Março" -> "Rua 25 de Março")
     lugares = new Map(lista.map(([nome, lon, lat, tipo]) => [nome, { nome, pos: [lon, lat], tipo }]));
+    lista.forEach(([nome, , , , alvo]) => { if (lugares.has(alvo)) lugares.set(nome, lugares.get(alvo)); });
     const nomes = lista.map(l => l[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
     // nome inteiro, e não quando faz parte do nome de uma rua, rio ou shopping
     // ("Avenida Francisco Morato", "rio Pinheiros", "Shopping Iguatemi")
     rxLugares = new RegExp(`(?<![\\p{L}\\p{N}])(?<!(?:Avenida|Av\\.|Rua|R\\.|Rodovia|Estrada|Marginal|marginal|Rio|rio|Córrego|Shopping|shopping|Viaduto|Ponte|Túnel|Colégio|Hospital) )(${nomes})(?![\\p{L}\\p{N}])`, 'gu');
   }
-  const ESPECIFICIDADE = { ponto: 0, via: 1, estacao: 2, bairro: 3, distrito: 4 };
+  const ESPECIFICIDADE = { ponto: 0, via: 1, estacao: 2, bairro: 3, distrito: 4, 'via-longa': 5 };
   const RX_LINHA = /Linha\s+(\d{1,2})\s*[-–]\s*(Azul|Verde|Vermelha|Amarela|Lilás|Rubi|Diamante|Esmeralda|Turquesa|Coral|Safira|Jade|Prata|Ouro)/gi;
   // fontes de fora de SP (Diário do Transporte cobre o país) só entram se citarem SP
   const RX_CONTEXTO_SP = /São Paulo|SPTrans|Metrô|CPTM|capital paulista|paulistan/i;
 
+  // jornais nacionais: só o que é da capital. "Governo de São Paulo", "litoral de SP" etc. não contam.
+  const RX_NACIONAIS = /Cotidiano|^Agência Brasil$/;
+  const RX_NAO_CAPITAL = /(?:Universidade(?: Federal| Estadual)? de|governo(?: do estado)? de|governador(?:a)? de|estado de|interior(?: do estado)? de|litoral(?: norte| sul)? de|Grande) (?:São Paulo|SP)/giu;
+  const RX_CAPITAL = /São Paulo|capital paulista|paulistan|(?<![\p{L}])SP(?![\p{L}])/u;
+  const daCapital = txt => RX_CAPITAL.test(txt.replace(RX_NAO_CAPITAL, ''));
+
+  // a Folha escreve "rua Augusta" e outros, "Av. Paulista"; o dicionário tem "Rua Augusta" e "Avenida Paulista"
+  const padronizar = txt => (txt || '')
+    .replace(/(?<![\p{L}])(?:av\.|avenida) (?=(?:d[aeo]s? )?[\p{Lu}\d])/giu, 'Avenida ')
+    .replace(/(?<![\p{L}])(?:rua|praça|largo|ladeira|marginal|estrada|viaduto|ponte|túnel|rodovia|parque) (?=(?:d[aeo]s? )?[\p{Lu}\d])/gu, m => m[0].toUpperCase() + m.slice(1));
+
   function lugarDaNoticia(item) {
-    const achar = txt => [...(txt || '').matchAll(rxLugares)].map(m => lugares.get(m[1])).filter(Boolean);
+    const achar = txt => [...padronizar(txt).matchAll(rxLugares)].map(m => lugares.get(m[1])).filter(Boolean);
     let achados = achar(item.title);
     if (!achados.length) achados = achar(item.summary);
     if (!achados.length) return null;
     return achados.sort((a, b) => ESPECIFICIDADE[a.tipo] - ESPECIFICIDADE[b.tipo])[0];
   }
 
+  // ocorrência: só pelo título, para não pegar matéria que cita um incêndio de passagem
+  const RX_OCORRENCIA = /inc[êe]ndi(?:o|a|ou|ado|ada)s?(?!\p{L})|(?:pega|pegam|pegou|pegaram|pegando) fogo|em chamas|fogo (?:atinge|atingiu|destr[óu]i|destruiu|consome)|desab(?:a|am|ou|aram|ar|amento|amentos)(?!\p{L})|soterra|explos(?:ão|ões) (?:em|no|na|de (?:gás|bueiro|botijão))|vazamento de gás|interdi(?:ta|tam|tou|tado|tada|tados|tadas|ção|ções)(?!\p{L})|queda de (?:avião|helicóptero|árvore|muro|marquise)/iu;
+  const RX_EXPLICA = /relembre|entenda|histórico|saiba|veja (?:como|o que)|por que|\?/i;
+  const palavras = txt => new Set(semAcento(txt).split(/[^a-z0-9]+/).filter(p => p.length > 3));
+
+  // Junta as notícias do mesmo lugar numa ocorrência; sem lugar, junta títulos parecidos.
+  function agruparOcorrencias(itens) {
+    const grupos = [];
+    for (const i of itens.sort((a, b) => b.data - a.data)) {
+      const ps = palavras(i.titulo);
+      let g = grupos.find(x => i.lugar ? x.lugar === i.lugar
+        : !x.lugar && [...ps].filter(p => x.palavras.has(p)).length >= Math.min(ps.size, x.palavras.size) * 0.5);
+      if (!g) grupos.push(g = { lugar: i.lugar, palavras: ps, itens: [] });
+      g.itens.push(i);
+    }
+    return grupos.map(g => {
+      const nFontes = new Set(g.itens.map(i => i.fonte)).size;
+      return { lugar: g.lugar, n: g.itens.length, nFontes, data: g.itens[0].data,
+        destaque: g.itens.find(i => !RX_EXPLICA.test(i.titulo)) || g.itens[0],
+        // repercussão como medida de tamanho: várias matérias, em mais de um jornal
+        nivel: g.itens.length >= 5 && nFontes >= 2 ? 'grave' : 'atencao' };
+    }).sort((a, b) => (b.nivel === 'grave') - (a.nivel === 'grave') || b.data - a.data);
+  }
+
   async function atualizarNoticias() {
-    if (!lugares || !camadas.noticias) return;
+    if (!lugares || (!camadas.noticias && Date.now() - lidoReader < NOTICIAS_OCULTA_MS)) return;
     try {
       const d = await (await fetch(URL_READER)).json();
+      lidoReader = Date.now();
+      const limiteOc = Date.now() - OCORRENCIAS_HORAS * 3600000, ocs = [];
       const limite = Date.now() - NOTICIAS_HORAS * 3600000;
       const porLugar = new Map(), porLinha = new Map();
       for (const i of d.items || []) {
         const ehSP = i.category === 'São Paulo' || i.source === 'Câmara Municipal de São Paulo';
-        const data = new Date(i.date);
-        if (!ehSP || !(data >= limite)) continue;
+        const data = new Date(i.date), nacional = RX_NACIONAIS.test(i.source);
+        if (!(ehSP || nacional) || !(data >= limite)) continue;
         const texto = `${i.title} ${i.summary || ''}`;
-        if (!/São Paulo|Mural/.test(i.source) && !RX_CONTEXTO_SP.test(texto)) continue;
+        if (nacional ? !daCapital(texto) : !/São Paulo|Mural/.test(i.source) && !RX_CONTEXTO_SP.test(texto)) continue;
         const item = { titulo: i.title, link: i.link, fonte: i.source, data };
         const lugar = lugarDaNoticia(i);
         if (lugar) {
           if (!porLugar.has(lugar.nome)) porLugar.set(lugar.nome, []);
           porLugar.get(lugar.nome).push(item);
         }
+        if (data >= limiteOc && RX_OCORRENCIA.test(i.title) && i.source !== 'Câmara Municipal de São Paulo'
+          && (lugar || daCapital(texto))) ocs.push({ ...item, lugar: lugar?.nome || '' });
         for (const m of texto.matchAll(RX_LINHA)) {
           const n = String(+m[1]);
           if (!porLinha.has(n)) porLinha.set(n, []);
@@ -1087,9 +1145,11 @@ window.MapaSP = (() => {
       for (const l of [...porLugar.values(), ...porLinha.values()]) l.sort((a, b) => b.data - a.data);
       noticiasPorLugar = porLugar;
       noticiasPorLinha = porLinha;
+      ocorrencias = agruparOcorrencias(ocs);
       fontes.noticias = new Date(d.generatedAt || Date.now());
       map?.getSource('noticias')?.setData(geojsonNoticias());
       renderizarPainelLinhas();
+      renderizarAtencao();
     } catch (e) {
       fontes.noticias = fontes.noticias || false;
     }
@@ -1110,7 +1170,7 @@ window.MapaSP = (() => {
   function abrirPopupNoticias(nome) {
     const itens = noticiasPorLugar.get(nome) || [], l = lugares.get(nome);
     if (!l) return;
-    abrirPopup(l.pos, `<div class="pop-sub">Notícias · últimas ${NOTICIAS_HORAS} h</div>
+    abrirPopup(l.pos, `<div class="pop-sub">Notícias · últimas ${NOTICIAS_HORAS} h${l.tipo === 'via-longa' ? ' · ponto aproximado' : ''}</div>
       <div class="pop-titulo">${esc(nome)}</div>${htmlListaNoticias(itens.slice(0, 8))}`);
   }
 
