@@ -42,8 +42,7 @@ body.dark-theme {
 .mapa-linhas.recolhido .mapa-abas { padding-bottom: 5px; }
 .mapa-aba.so-celular { display: none; }
 .aba-selo { min-width: 18px; height: 16px; padding: 0 4px; border-radius: 8px; display: inline-grid; place-items: center; font-size: 10px; font-variant-numeric: tabular-nums; letter-spacing: 0; background: var(--bg-count); color: var(--text-muted); }
-.aba-selo.ok { color: var(--st-normal); }
-.aba-selo.atencao { background: var(--st-atencao); color: #151b23; }
+.aba-selo[hidden] { display: none; }
 .aba-selo.grave { background: var(--st-grave); color: #fff; }
 body.dark-theme .aba-selo.grave { color: #151b23; }
 .mapa-aba-corpo { display: flex; flex-direction: column; min-height: 0; padding-top: 6px; }
@@ -207,7 +206,7 @@ body.dark-theme .maplibregl-ctrl-group button.maplibregl-ctrl-geolocate-backgrou
   .mapa-aba[data-aba="mais"]    { --icone: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M5 12h.01M12 12h.01M19 12h.01'/%3E%3C/svg%3E"); }
   /* na barra, só o que está fora do normal */
   .mapa-aba .aba-selo, .mapa-aba .mapa-resumo { position: absolute; top: 4px; left: calc(50% + 7px); }
-  .mapa-aba .aba-selo.ok, .mapa-aba .r-ok, .mapa-aba .r-sem { display: none; }
+  .mapa-aba .r-ok, .mapa-aba .r-sem { display: none; }
   .mapa-aba .mapa-resumo { gap: 3px; background: var(--bg-body); }
 
   /* linhas em duas colunas; as com problema sobem e ocupam a largura toda */

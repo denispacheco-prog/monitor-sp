@@ -940,10 +940,14 @@ window.MapaSP = (() => {
     if (!geo) return;
     const itens = calcularAtencao();
     const linhas = geo.linhas.features.map(f => f.properties).filter(l => ['atencao', 'grave'].includes(statusDe(l.linha).nivel));
-    const grave = itens.some(i => i.pts >= 4) || linhas.some(l => statusDe(l.linha).nivel === 'grave') || ocorrencias.some(o => o.nivel === 'grave');
     const total = itens.length + linhas.length + ocorrencias.length, selo = $('mapa-atencao-selo');
-    selo.textContent = total || '✓';
-    selo.className = `aba-selo ${grave ? 'grave' : linhas.length || ocorrencias.length || itens.some(i => i.pts >= 2) ? 'atencao' : total ? '' : 'ok'}`;
+    // o selo conta só o que é grave; o resto fica na lista, sem chamar atenção na aba
+    const graves = itens.filter(i => i.pts >= 4).length + linhas.filter(l => statusDe(l.linha).nivel === 'grave').length
+      + ocorrencias.filter(o => o.nivel === 'grave').length;
+    selo.hidden = !graves;
+    selo.textContent = graves;
+    selo.className = 'aba-selo grave';
+    selo.title = graves === 1 ? '1 situação grave' : `${graves} situações graves`;
     const ativos = alagamentos.filter(a => a.ativo).length;
     const num = (v, rotulo) => `<div><strong>${v}</strong><span>${rotulo}</span></div>`;
     const html = [`<div class="atencao-numeros">${num(camadas.energia && fontes.energia ? milhar(energia.total) : '—', 'clientes sem luz')}${num(camadas.alagamentos && fontes.alagamentos ? ativos : '—', ativos === 1 ? 'alagamento ativo' : 'alagamentos ativos')}</div>`];
@@ -1078,7 +1082,9 @@ window.MapaSP = (() => {
   const daCapital = txt => RX_CAPITAL.test(txt.replace(RX_NAO_CAPITAL, ''));
 
   // a Folha escreve "rua Augusta" e outros, "Av. Paulista"; o dicionário tem "Rua Augusta" e "Avenida Paulista"
+  // "na 25 de março", com minúscula, é a rua; "em 25 de março" é a data
   const padronizar = txt => (txt || '')
+    .replace(/(?<![\p{L}])(rua|avenida|av\.|[nd]a) (25 de m|23 de m)(arço|aio)(?!\p{L})/giu, (_, a, b, c) => `${a} ${b.slice(0, -1)}M${c}`)
     .replace(/(?<![\p{L}])(?:av\.|avenida) (?=(?:d[aeo]s? )?[\p{Lu}\d])/giu, 'Avenida ')
     .replace(/(?<![\p{L}])(?:rua|praça|largo|ladeira|marginal|estrada|viaduto|ponte|túnel|rodovia|parque) (?=(?:d[aeo]s? )?[\p{Lu}\d])/gu, m => m[0].toUpperCase() + m.slice(1));
 
