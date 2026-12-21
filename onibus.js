@@ -511,5 +511,5 @@ window.OnibusSP = (() => {
     setInterval(() => { if (!escolha && !editando && cfg.pontos.length && !document.hidden) renderizar(); }, 20000); // os minutos andam entre as buscas
   }
 
-  return { iniciar, montar, animar, clique, atualizar, CAMADAS, get fonte() { return fonte; }, get total() { return veiculos.size; }, get temPontos() { return cfg.pontos.length > 0; } };
+  return { iniciar, montar, animar, clique, atualizar, consultar, CAMADAS, get fonte() { return fonte; }, get total() { return veiculos.size; }, get temPontos() { return cfg.pontos.length > 0; } };
 })();

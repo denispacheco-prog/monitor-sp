@@ -83,6 +83,7 @@ a.atencao-item { text-decoration: none; }
 .mapa-direita { position: absolute; z-index: 2; top: 12px; right: 52px; max-width: calc(100% - 386px); max-height: calc(100% - 60px); display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
 .mapa-direita .mapa-painel { position: static; pointer-events: auto; }
 .mapa-camadas { display: flex; gap: 4px; padding: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.transito-cor { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
 .camada-btn { font: inherit; font-size: 11px; font-weight: 600; padding: 5px 10px; border-radius: 7px; border: 0; background: transparent; color: var(--text-muted); cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
 .camada-btn::before { content: ''; width: 7px; height: 7px; border-radius: 2px; border: 1.5px solid currentColor; }
 .camada-btn.ativo { color: var(--text-main); background: var(--bg-item-hover); }
@@ -255,6 +256,7 @@ body.dark-theme .maplibregl-ctrl-group button.maplibregl-ctrl-geolocate-backgrou
   body[data-aba="mapa"] .mapa-camadas { display: flex; justify-content: flex-start; gap: 6px; padding: 10px 12px 4px; }
   body[data-aba="mapa"] .mapa-radar:not(.oculto) { display: grid; border: 0; padding: 8px 14px; }
   body[data-aba="mapa"] .mapa-rodape { display: flex; padding: 6px 14px; }
+  .camada-btn[data-camada="transito"] { display: none; } /* só no computador */
   .camada-btn { font-size: 12.5px; padding: 8px 12px; }
   .radar-play { width: 38px; height: 38px; }
   .radar-legenda { font-size: 10px; }

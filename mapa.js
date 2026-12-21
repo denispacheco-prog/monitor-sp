@@ -60,7 +60,7 @@ window.MapaSP = (() => {
   let regioesEnel = {}, pontosCGE = { ate: '', pontos: {}, cronicos: [] };
   let abaAtiva = 'linhas';
   let noticiasPorLugar = new Map(), noticiasPorLinha = new Map(), ocorrencias = [], lidoReader = 0;
-  let camadas = { radar: true, linhas: true, energia: true, alagamentos: true, onibus: true, avioes: true, noticias: true, distritos: true };
+  let camadas = { radar: true, linhas: true, energia: true, alagamentos: true, onibus: true, transito: true, avioes: true, noticias: true, distritos: true };
   if (celular.matches) Object.assign(camadas, { avioes: false, noticias: false, distritos: false });
   try { Object.assign(camadas, JSON.parse(localStorage.getItem(CHAVE_CAMADAS) || '{}')); } catch (e) {}
 
@@ -385,6 +385,7 @@ window.MapaSP = (() => {
       paint: { 'text-color': '#ffffff' } });
 
     OnibusSP.montar();
+    TransitoSP.montar();
     AtlasSP.montar();
 
     // aviões e helicópteros
@@ -535,6 +536,7 @@ window.MapaSP = (() => {
     const grupos = {
       radar: () => ['radar-chuva'],
       onibus: () => OnibusSP.CAMADAS,
+      transito: () => TransitoSP.CAMADAS,
       energia: () => ['energia', 'energia-icone', 'energia-rotulo'],
       alagamentos: () => ['alagamentos-cronicos', 'alagamentos-pulso', 'alagamentos', 'alagamentos-icone'],
       avioes: () => ['avioes', 'avioes-rastro', 'helis-rastro'],
@@ -550,6 +552,7 @@ window.MapaSP = (() => {
     if (mudou === 'avioes' && camadas.avioes) atualizarAvioes();
     if (mudou === 'noticias' && camadas.noticias) atualizarNoticias();
     if (mudou === 'onibus' && camadas.onibus) OnibusSP.atualizar(true);
+    if (mudou === 'transito' && camadas.transito) TransitoSP.atualizar(true);
     if (mudou === 'energia' && camadas.energia) atualizarEnergia();
     if (mudou === 'alagamentos' && camadas.alagamentos) atualizarAlagamentos();
     if (mudou) { renderizarAtencao(); renderizarFontes(); }
@@ -664,7 +667,7 @@ window.MapaSP = (() => {
       if (hoverDistrito != null && map.getSource('distritos')) map.setFeatureState({ source: 'distritos', id: hoverDistrito }, { hover: false });
       hoverDistrito = null;
     });
-    ['linhas-traco', 'estacoes', 'avioes', 'noticias', 'linhas-aviso', 'energia', 'alagamentos', 'alagamentos-cronicos', 'onibus', 'onibus-pontos', 'onibus-escolha-pontos'].forEach(l => {
+    ['linhas-traco', 'transito', 'estacoes', 'avioes', 'noticias', 'linhas-aviso', 'energia', 'alagamentos', 'alagamentos-cronicos', 'onibus', 'onibus-pontos', 'onibus-escolha-pontos'].forEach(l => {
       map.on('mouseenter', l, () => { map.getCanvas().style.cursor = 'pointer'; });
       map.on('mouseleave', l, () => { map.getCanvas().style.cursor = ''; });
     });
@@ -673,7 +676,7 @@ window.MapaSP = (() => {
       $('mapa-coord').textContent = `LAT ${lat.toFixed(4)} · LON ${lng.toFixed(4)}`;
     });
 
-    // um clique: ônibus e seus pontos > avião > alagamento > aviso de linha > notícia > energia > ponto do atlas > estação > linha > ponto recorrente > tema do atlas > distrito
+    // um clique: ônibus e seus pontos > avião > alagamento > aviso de linha > notícia > energia > estação > linha > trânsito > ponto recorrente > tema do atlas > distrito
     map.on('click', e => {
       if (OnibusSP.clique(e)) return;
       const caixa = [[e.point.x - 8, e.point.y - 8], [e.point.x + 8, e.point.y + 8]];
@@ -700,8 +703,10 @@ window.MapaSP = (() => {
             const f = geo.linhas.features.find(x => x.properties.linha === n); const s = statusDe(n);
             return `<div>${chip(n, f.properties.cor)} ${esc(f.properties.nome)} <span class="st-${s.nivel}" title="${esc(s.texto)}">${ST[s.nivel].icone}</span></div>`;
           }).join('')}</div>`);
-      } else if (lin) {
+      } else if (lin && !(map.queryRenderedFeatures([[e.point.x - 3, e.point.y - 3], [e.point.x + 3, e.point.y + 3]], { layers: ['linhas-traco'] }).length === 0 && TransitoSP.clique(e))) {
         abrirPopupLinha(lin.properties.linha, e.lngLat);
+      } else if (TransitoSP.clique(e)) {
+        return;
       } else if (cron) {
         abrirPopupCronico(cron.properties, cron.geometry.coordinates);
       } else if (AtlasSP.cliqueTema(e, distritoDe([e.lngLat.lng, e.lngLat.lat])?.properties.nome)) {
@@ -784,6 +789,7 @@ window.MapaSP = (() => {
       + (camadas.energia ? item('ENEL', fontes.energia) : '')
       + (camadas.alagamentos ? item(`CGE ${alagamentos.filter(a => a.ativo).length}`, fontes.alagamentos) : '')
       + (camadas.onibus && OnibusSP.temPontos ? item(`ÔNIBUS ${OnibusSP.total}`, OnibusSP.fonte) : '')
+      + (camadas.transito && !celular.matches ? item('TRÂNSITO', TransitoSP.fonte) : '')
       + (camadas.avioes ? item('AVIÕES' + nAvioes, fontes.avioes) : '')
       + (camadas.noticias ? item(`NOTÍCIAS ${nNot}`, fontes.noticias) : '');
   }
@@ -1263,6 +1269,8 @@ window.MapaSP = (() => {
       ligada: () => camadas.onibus, visivel: mapaVisivel,
       enquadrarSozinho: () => celular.matches && !vistaDoLink,
       margens: () => celular.matches ? { top: 40, bottom: 30, left: 40, right: 110 } : { top: 70, bottom: 120, left: 330, right: 60 } });
+    TransitoSP.iniciar({ esc, hhmm, mapa: () => map, popup: abrirPopup, fontes: renderizarFontes, consultar: OnibusSP.consultar,
+      ligada: () => camadas.transito && !celular.matches, visivel: mapaVisivel });
     AtlasSP.iniciar({ esc, css, mapa: () => map, popup: abrirPopup, fecharPopup: () => popup?.remove() });
     if (estiloPronto) montarCamadas();
     renderizarPainelLinhas();
