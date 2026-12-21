@@ -87,7 +87,7 @@ window.MapaSP = (() => {
     if (!t) return 'sem';
     if (/paralisad|interromp|suspens|inoperante/.test(t)) return 'grave';
     if (/encerrad/.test(t)) return 'encerrada';
-    if (/normal/.test(t)) return 'normal';
+    if (/normal|transitoria/.test(t)) return 'normal'; // "operação transitória" é a rotina da Linha 17 (o Fox faz igual)
     return 'atencao'; // velocidade reduzida, operação parcial, diferenciada...
   }
 
