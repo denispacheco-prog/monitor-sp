@@ -15,12 +15,40 @@ window.AtlasSP = (() => {
     [400, '#844b7b', '#bf88bb'],
     [800, '#562650', '#ecc9e6'],
   ];
+  // [grupo do IPVS, nome, claro, escuro]
+  const VULNERAVEL = [
+    [1, 'Baixíssima',  '#f3ead2', '#2f2a1e'],
+    [2, 'Muito baixa', '#e6d3a3', '#4a3f27'],
+    [3, 'Baixa',       '#d5b573', '#6b572f'],
+    [4, 'Média',       '#bd9148', '#927338'],
+    [5, 'Alta',        '#94652a', '#c79d4c'],
+    [6, 'Muito alta',  '#5e3a14', '#f3d48a'],
+  ];
+  // [a partir de quantos graus de diferença para a média da cidade, rótulo, claro, escuro]
+  const CALOR = [
+    [-99, '< −4', '#7fa69b', '#3c6a60'],
+    [-4,  '−4',     '#c3d6cd', '#2c423d'],
+    [0,   '0',      '#f7e3cd', '#43302a'],
+    [3,   '+3',     '#f0b58d', '#7a4431'],
+    [5,   '+5',     '#dd7350', '#bd5a3c'],
+    [7,   '+7',     '#a92f2c', '#ff9468'],
+  ];
+  // cores surdas e vizinhas bem diferentes; não são as das linhas do metrô
+  const BACIAS = {
+    'Rio Tietê': '#5b9a94', 'Rio Pinheiros': '#6d86b8', 'Rio Tamanduateí': '#c0914a', 'Rio Juqueri': '#8f9f4f',
+    'Guarapiranga': '#9673ab', 'Billings': '#b9705f', 'Rio Cabuçu de Cima': '#c07ea0', 'Rio Capivari/Rio Branco': '#5f9a68',
+  };
   const VERDE = { claro: { parque: '#3d8a52', praca: '#8fbf4d' }, escuro: { parque: '#3f9a5c', praca: '#a9c95a' } };
   const TEMAS = {
     verde: { nome: 'Parques e áreas verdes', arquivo: 'atlas-verde.json', camadas: ['atlas-verde', 'atlas-verde-borda', 'atlas-verde-nome'],
       fonte: 'Parques, reservas e praças que já existem. GeoSampa, Prefeitura de São Paulo.' },
     populacao: { nome: 'População e densidade', arquivo: 'atlas-populacao.json', camadas: ['atlas-densidade'],
       fonte: 'Por setor censitário. Censo 2022, IBGE, via GeoSampa.' },
+    vulneravel: { nome: 'Vulnerabilidade social', arquivo: 'atlas-populacao.json', camadas: ['atlas-vulneravel'],
+      fonte: 'Índice Paulista de Vulnerabilidade Social 2022, Seade, via GeoSampa. Junta renda e condições das famílias em cada setor censitário.' },
+    calor: { nome: 'Ilhas de calor', arquivo: 'atlas-calor.json', camadas: ['atlas-calor'], fonte: '' },
+    bacias: { nome: 'Bacias hidrográficas', arquivo: 'atlas-bacias.json', camadas: ['atlas-bacias', 'atlas-bacias-borda', 'atlas-bacias-nome', 'atlas-bacias-principal'],
+      fonte: 'Para qual rio ou represa vai a água da chuva. GeoSampa, Prefeitura de São Paulo.' },
   };
   const PONTOS = { t: { nome: 'Turismo e cultura', cor: '--sec-ocre' }, p: { nome: 'Prédios públicos', cor: '--sec-petroleo' } };
 
@@ -52,10 +80,54 @@ window.AtlasSP = (() => {
       d.pracas.forEach(([nome, area, pols]) => pols.forEach(p => fs.push(poligono(p, d.passo, { nome, tipo: 'Praça', area, ano: '', parque: false }))));
       return { areas: colecao(fs), nomes: colecao(nomes) };
     },
-    'atlas-populacao.json': d => ({ distritos: d.distritos, setores: colecao(d.setores.map(([hab, ...aneis]) => poligono(aneis, d.passo, { hab }))) }),
+    'atlas-populacao.json': d => ({ distritos: d.distritos, setores: colecao(d.setores.map(([hab, ...aneis], i) => poligono(aneis, d.passo, { hab, ipvs: +(d.ipvs?.[i] || 0) }))) }),
     'atlas-pontos.json': d => colecao(d.map(([grupo, nome, lon, lat, tipo, texto, endereco, site]) => ({ type: 'Feature',
       properties: { grupo, nome, tipo, texto, endereco, site }, geometry: { type: 'Point', coordinates: [lon, lat] } }))),
   };
+  PREPARAR['atlas-bacias.json'] = d => {
+    const fs = [], nomes = [], grupos = {};
+    d.bacias.forEach(([nome, principal, km2, direto, pols]) => {
+      pols.forEach(p => fs.push(poligono(p, d.passo, { nome, principal, km2, direto })));
+      const [x, y] = meio(anel(pols[0][0], d.passo)), g = (grupos[principal] ||= [0, 0, 0]);
+      g[0] += x * km2; g[1] += y * km2; g[2] += km2;
+      if (!direto) nomes.push({ type: 'Feature', properties: { nome, km2 }, geometry: { type: 'Point', coordinates: [x, y] } });
+    });
+    const principais = Object.entries(grupos).map(([nome, [x, y, s]]) => ({ type: 'Feature', properties: { nome, principal: true, km2: s }, geometry: { type: 'Point', coordinates: [x / s, y / s] } }));
+    return { areas: colecao(fs), nomes: colecao([...nomes, ...principais]) };
+  };
+  // o calor vem como imagem: cada ponto é (diferença em °C) * 8 + 128, e 0 é fora da cidade
+  PREPARAR['atlas-calor.json'] = async d => {
+    const img = new Image();
+    img.src = 'data:image/png;base64,' + d.png;
+    await img.decode();
+    const cv = document.createElement('canvas');
+    cv.width = img.width; cv.height = img.height;
+    const g = cv.getContext('2d', { willReadFrequently: true });
+    g.drawImage(img, 0, 0);
+    const px = g.getImageData(0, 0, cv.width, cv.height).data, graus = new Float32Array(cv.width * cv.height);
+    for (let i = 0; i < graus.length; i++) graus[i] = px[i * 4] ? (px[i * 4] - 128) / 8 : NaN;
+    TEMAS.calor.fonte = `Mediana de ${d.passagens} passagens dos satélites Landsat 8 e 9 (USGS), de outubro a março, por volta das 10h, ${d.de}–${d.ate}.`;
+    return { ...d, png: null, graus, larg: cv.width, alt: cv.height };
+  };
+  function pintarCalor(d) {
+    const cv = document.createElement('canvas'), i = escuro() ? 3 : 2;
+    cv.width = d.larg; cv.height = d.alt;
+    const g = cv.getContext('2d'), im = g.createImageData(d.larg, d.alt);
+    const cores = CALOR.map(f => [1, 3, 5].map(k => parseInt(f[i].slice(k, k + 2), 16)));
+    d.graus.forEach((v, n) => {
+      if (Number.isNaN(v)) return;
+      let k = CALOR.length - 1;
+      while (v < CALOR[k][0]) k--;
+      im.data.set([...cores[k], 255], n * 4);
+    });
+    g.putImageData(im, 0, 0);
+    return cv.toDataURL();
+  }
+  function calorEm({ lng, lat }) {
+    const d = dados['atlas-calor.json'], [o, s, l, n] = d.limites;
+    const x = Math.floor((lng - o) / (l - o) * d.larg), y = Math.floor((n - lat) / (n - s) * d.alt);
+    return x < 0 || y < 0 || x >= d.larg || y >= d.alt ? NaN : d.graus[y * d.larg + x];
+  }
   function meio(pts) {
     const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
     return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
@@ -64,7 +136,7 @@ window.AtlasSP = (() => {
     if (dados[arquivo]) return dados[arquivo];
     const r = await fetch('dados/' + arquivo);
     if (!r.ok) throw new Error(arquivo + ' ' + r.status);
-    return (dados[arquivo] = PREPARAR[arquivo](await r.json()));
+    return (dados[arquivo] = await PREPARAR[arquivo](await r.json()));
   }
 
   // ---------------------------------------------------------- mapa
@@ -96,6 +168,28 @@ window.AtlasSP = (() => {
       map.addSource('atlas-densidade', { type: 'geojson', data: pop.setores, tolerance: 0.2 });
       map.addLayer({ id: 'atlas-densidade', type: 'fill', source: 'atlas-densidade',
         paint: { 'fill-color': ['step', ['get', 'hab'], DENSIDADE[0][i], ...faixas], 'fill-opacity': 0.78, 'fill-antialias': false } }, ruas);
+      const v = escuro() ? 3 : 2;
+      map.addLayer({ id: 'atlas-vulneravel', type: 'fill', source: 'atlas-densidade', filter: ['>', ['get', 'ipvs'], 0],
+        paint: { 'fill-color': ['match', ['get', 'ipvs'], ...VULNERAVEL.slice(1).flatMap(f => [f[0], f[v]]), VULNERAVEL[0][v]], 'fill-opacity': 0.78, 'fill-antialias': false } }, ruas);
+    }
+    const calor = dados['atlas-calor.json'];
+    if (calor && !map.getSource('atlas-calor')) {
+      const [o, s, l, n] = calor.limites;
+      map.addSource('atlas-calor', { type: 'image', url: pintarCalor(calor), coordinates: [[o, n], [l, n], [l, s], [o, s]] });
+      map.addLayer({ id: 'atlas-calor', type: 'raster', source: 'atlas-calor', paint: { 'raster-opacity': 0.75, 'raster-fade-duration': 0 } }, ruas);
+    }
+    const bac = dados['atlas-bacias.json'];
+    if (bac && !map.getSource('atlas-bacias')) {
+      const cor = ['match', ['get', 'principal'], ...Object.entries(BACIAS).flat(), '#888888'];
+      const letra = { 'text-color': texto, 'text-halo-color': fundo, 'text-halo-width': 1.5 };
+      map.addSource('atlas-bacias', { type: 'geojson', data: bac.areas });
+      map.addSource('atlas-bacias-nomes', { type: 'geojson', data: bac.nomes });
+      map.addLayer({ id: 'atlas-bacias', type: 'fill', source: 'atlas-bacias', paint: { 'fill-color': cor, 'fill-opacity': escuro() ? 0.38 : 0.42 } }, ruas);
+      map.addLayer({ id: 'atlas-bacias-borda', type: 'line', source: 'atlas-bacias', paint: { 'line-color': fundo, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 0.6, 14, 2] } }, ruas);
+      map.addLayer({ id: 'atlas-bacias-nome', type: 'symbol', source: 'atlas-bacias-nomes', minzoom: 11.2, filter: ['!', ['has', 'principal']],
+        layout: { 'text-field': ['get', 'nome'], 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'text-max-width': 9, 'symbol-sort-key': ['-', ['get', 'km2']] }, paint: letra }, 'linhas-brilho');
+      map.addLayer({ id: 'atlas-bacias-principal', type: 'symbol', source: 'atlas-bacias-nomes', maxzoom: 11.2, filter: ['has', 'principal'],
+        layout: { 'text-field': ['get', 'nome'], 'text-font': ['Noto Sans Bold'], 'text-size': 13, 'text-max-width': 9 }, paint: letra }, 'linhas-brilho');
     }
     const pts = dados['atlas-pontos.json'];
     if (pts && !map.getSource('atlas-pontos')) {
@@ -141,6 +235,7 @@ window.AtlasSP = (() => {
 
   // ---------------------------------------------------------- balões
   const area = m2 => m2 >= 1e6 ? `${(m2 / 1e6).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} km²` : m2 >= 1e4 ? `${num(Math.round(m2 / 1e4))} ha` : `${num(m2)} m²`;
+  const graus = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} °C`;
   function achar(e, camada, folga = 0) {
     const map = app.mapa();
     if (!map?.getLayer(camada) || map.getLayoutProperty(camada, 'visibility') === 'none') return null;
@@ -169,30 +264,56 @@ window.AtlasSP = (() => {
         <dl class="pop-tempo"><dt>Área</dt><dd>${p.area ? area(p.area) : '—'}</dd>${p.ano ? `<dt>Desde</dt><dd>${esc(p.ano)}</dd>` : ''}</dl>`);
       return true;
     }
-    const d = distrito && dados['atlas-populacao.json']?.distritos[distrito];
-    if (!d) return false;
-    const [pop, dom, ha] = d, setor = achar(e, 'atlas-densidade');
-    const total = Object.entries(dados['atlas-populacao.json'].distritos).sort((a, b) => b[1][0] - a[1][0]);
-    app.popup(e.lngLat, `<div class="pop-sub">Distrito · Censo 2022</div><div class="pop-titulo">${esc(distrito)}</div>
-      <dl class="pop-tempo">
-        <dt>Moradores</dt><dd>${num(pop)}</dd>
-        <dt>Posição</dt><dd>${total.findIndex(x => x[0] === distrito) + 1}º de 96</dd>
-        <dt>Domicílios</dt><dd>${num(dom)}</dd>
-        <dt>Densidade</dt><dd>${num(Math.round(pop / ha))} hab/ha</dd>
-        <dt>Neste ponto</dt><dd>${setor ? `${num(setor.properties.hab)} hab/ha` : 'sem moradores'}</dd>
-      </dl>`);
+    if (tema === 'bacias') {
+      const f = achar(e, 'atlas-bacias');
+      if (!f) return false;
+      const p = f.properties;
+      app.popup(e.lngLat, `<div class="pop-sub">${p.direto ? 'Escoa direto, sem córrego próprio' : 'Bacia hidrográfica'}</div><div class="pop-titulo">${esc(p.nome)}</div>
+        <dl class="pop-tempo"><dt>Corre para</dt><dd>${esc(p.principal)}</dd><dt>Área</dt><dd>${p.km2.toLocaleString('pt-BR')} km²</dd></dl>`);
+      return true;
+    }
+    const porDistrito = dados[TEMAS[tema].arquivo]?.distritos, d = distrito && porDistrito?.[distrito];
+    if (d == null) return false;
+    // a colocação do distrito entre os 96, do maior para o menor valor
+    const posicao = valor => Object.values(porDistrito).filter(x => valor(x) > valor(d)).length + 1;
+    const linhas = {
+      populacao: () => {
+        const setor = achar(e, 'atlas-densidade');
+        return [['Moradores', num(d[0])], ['Posição', `${posicao(x => x[0])}º de 96`], ['Domicílios', num(d[1])], ['Densidade', `${num(Math.round(d[0] / d[2]))} hab/ha`],
+          ['Neste ponto', setor ? `${num(setor.properties.hab)} hab/ha` : 'sem moradores']];
+      },
+      vulneravel: () => {
+        const setor = achar(e, 'atlas-vulneravel'), parte = x => (x[3] || 0) / x[0];
+        return [['Neste ponto', setor ? VULNERAVEL[setor.properties.ipvs - 1][1] : 'sem classificação'], ['Alta ou muito alta', `${num(Math.round(parte(d) * 100))}% dos moradores`],
+          ['Posição', `${posicao(parte)}º de 96`]];
+      },
+      calor: () => {
+        const aqui = calorEm(e.lngLat);
+        return [['Neste ponto', Number.isNaN(aqui) ? 'sem medida' : graus(aqui)], ['Distrito, sem represas', graus(d)], ['Posição', `${posicao(x => x)}º mais quente`]];
+      },
+    }[tema]();
+    const sub = { populacao: 'Distrito · Censo 2022', vulneravel: 'Distrito · Vulnerabilidade 2022', calor: 'Distrito · calor da superfície' }[tema];
+    app.popup(e.lngLat, `<div class="pop-sub">${sub}</div><div class="pop-titulo">${esc(distrito)}</div>
+      <dl class="pop-tempo">${linhas.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`);
     return true;
   }
 
   // ---------------------------------------------------------- painel
   function painel() {
     const t = TEMAS[tema], i = escuro() ? 2 : 1, cor = VERDE[escuro() ? 'escuro' : 'claro'];
+    const escala = itens => `<div class="atlas-escala">${itens.map(([c, nome]) => `<span><i style="background:${c}"></i>${nome}</span>`).join('')}</div>`;
+    const chave = itens => `<div class="atlas-chave">${itens.map(([c, nome]) => `<span><i style="background:${c}"></i>${nome}</span>`).join('')}</div>`;
+    const legenda = {
+      verde: () => chave([[cor.parque, 'Parque ou reserva'], [cor.praca, 'Praça']]),
+      populacao: () => escala(DENSIDADE.map((f, k) => [f[i], f[0] + (k === DENSIDADE.length - 1 ? '+' : '')])) + '<p>Habitantes por hectare (um quarteirão tem cerca de 1).</p>',
+      vulneravel: () => chave(VULNERAVEL.map(f => [f[i + 1], f[1]])),
+      calor: () => escala(CALOR.map(f => [f[i + 1], f[1]])) + '<p>Quantos °C o chão e os telhados ficam acima ou abaixo da média da cidade, que inclui as matas. É a temperatura da superfície, não a do ar.</p>',
+      bacias: () => chave(Object.entries(BACIAS).map(([nome, c]) => [c, nome.replace('/', ' / ')])),
+    };
     $('atlas-atual').textContent = t ? t.nome : pontos.t || pontos.p ? 'Pontos de interesse' : '';
     $('atlas-legenda').innerHTML = falhou ? '<p>Não foi possível carregar esta camada. Tente de novo.</p>'
       : !t ? ''
-      : (tema === 'populacao'
-        ? `<div class="atlas-escala">${DENSIDADE.map((f, k) => `<span><i style="background:${f[i]}"></i>${f[0]}${k === DENSIDADE.length - 1 ? '+' : ''}</span>`).join('')}</div><p>Habitantes por hectare (um quarteirão tem cerca de 1).</p>`
-        : `<div class="atlas-chave"><span><i style="background:${cor.parque}"></i>Parque ou reserva</span><span><i style="background:${cor.praca}"></i>Praça</span></div>`)
+      : legenda[tema]()
         + `<p>${t.fonte}</p>`;
     document.querySelectorAll('[name="atlas-tema"]').forEach(r => { r.checked = r.value === tema; });
   }
@@ -217,6 +338,7 @@ window.AtlasSP = (() => {
     });
     $('atlas-temas').addEventListener('change', e => {
       tema = e.target.value;
+      app.fecharPopup();
       mostrar();
       if (tema) ligar(TEMAS[tema].arquivo); else { falhou = false; painel(); }
     });

@@ -5,24 +5,34 @@
 
 Saída em dados/:
   atlas-verde.json      parques, unidades de conservação e praças
-  atlas-populacao.json  densidade por setor censitário e totais por distrito (Censo 2022)
+  atlas-populacao.json  densidade e vulnerabilidade social (IPVS) por setor censitário e
+                        totais por distrito (Censo 2022)
+  atlas-bacias.json     bacias hidrográficas
+  atlas-calor.json      calor da superfície, medido pelos satélites Landsat 8 e 9
   atlas-pontos.json     pontos turísticos, museus, subprefeituras e outros prédios públicos
 
 Fonte: GeoSampa, Prefeitura de São Paulo (WFS aberto). Os prédios públicos que o
-GeoSampa não traz vêm do OpenStreetMap (ODbL). Rode uma ou duas vezes por ano.
+GeoSampa não traz vêm do OpenStreetMap (ODbL), e as cenas do Landsat (USGS), do
+Planetary Computer, que é aberto e sem chave. Rode uma ou duas vezes por ano.
 
 Contornos: cada anel é uma lista só de números, [x, y, dx, dy, dx, dy, ...], em passos
 de uma grade fixa. Arredondar todos na mesma grade mantém os vizinhos encostados.
 """
 import argparse
+import array
+import base64
+import datetime
 import json
 import math
 import os
 import re
+import statistics
+import struct
 import tempfile
 import time
 import urllib.parse
 import urllib.request
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -30,7 +40,7 @@ SAIDA = os.path.join(RAIZ, "dados")
 WFS = "http://wfs.geosampa.prefeitura.sp.gov.br/geoserver/geoportal/wfs"
 AGENTE = {"User-Agent": "monitor-sp-geo"}
 POPULACAO_OFICIAL = 11451999  # Censo 2022; confere se nenhum setor ficou para trás
-PASSO_SETOR, PASSO_VERDE = 1e-4, 2e-5  # graus: cerca de 10 m e de 2 m
+PASSO_SETOR, PASSO_VERDE, PASSO_BACIA = 1e-4, 2e-5, 1e-4  # graus: cerca de 10 m, 2 m e 10 m
 
 
 def baixar(pasta, nome, camada, **filtros):
@@ -53,6 +63,15 @@ def baixar_setores(pasta):
                              count=5000, startIndex=i * 5000, sortBy="cd_identificador")
     with ThreadPoolExecutor(3) as fila:
         return [f for p in fila.map(parte, range(6)) for f in p]
+
+
+def baixar_vulnerabilidade(pasta):
+    """Código do setor -> grupo do IPVS 2022 (1 baixíssima ... 6 muito alta; 0 sem classificação)."""
+    parte = lambda i: baixar(pasta, f"ipvs{i}", "densidade_demografica", count=5000, startIndex=i * 5000, sortBy="cd_identificador",
+                             propertyName="cd_original_setor_censitario,cd_indice_vulnerabilidade_social,an_vulnerabilidade_social,qt_populacao")
+    with ThreadPoolExecutor(3) as fila:
+        return {f["properties"]["cd_original_setor_censitario"]: int(f["properties"]["cd_indice_vulnerabilidade_social"] or 0)
+                for p in fila.map(parte, range(6)) for f in p}
 
 
 # ---------------------------------------------------------------- contornos
@@ -143,6 +162,7 @@ def gerar_populacao(pasta):
                  for f in baixar(pasta, "distritos", "distrito_municipal", propertyName="cd_distrito_municipal,nm_distrito_municipal")}
     with open(os.path.join(SAIDA, "distritos.geojson"), encoding="utf8") as f:
         do_mapa = {chave(d["properties"]["nome"]): d["properties"]["nome"] for d in json.load(f)["features"]}
+    ipvs, grupos = baixar_vulnerabilidade(pasta), []
     setores, soma, vistos = [], {}, set()
     for f in baixar_setores(pasta):
         p = f["properties"]
@@ -151,25 +171,146 @@ def gerar_populacao(pasta):
             continue
         vistos.add(cod)
         pop = int(p["qt_populacao"] or 0)
-        d = soma.setdefault(int(cod[7:9]), [0, 0, 0.0])  # o código do setor traz o distrito
+        d = soma.setdefault(int(cod[7:9]), [0, 0, 0.0, 0])  # o código do setor traz o distrito
         d[0] += pop
         d[1] += int(p["qt_domicilio"] or 0)
         d[2] += float(p["qt_area_hectare"] or 0)
+        grupo = ipvs[cod]
+        assert 0 <= grupo <= 6
+        if grupo >= 5:
+            d[3] += pop
         if pop:
             for pol in poligonos(f["geometry"], PASSO_SETOR):
                 setores.append([round(float(p["qt_habitante_hectare"] or 0)), *pol])
+                grupos.append(str(grupo))
     total = sum(d[0] for d in soma.values())
     assert total == POPULACAO_OFICIAL, f"população somou {total}, e o Censo diz {POPULACAO_OFICIAL}"
-    por_distrito = {do_mapa[chave(distritos[k])]: [v[0], v[1], round(v[2])] for k, v in soma.items()}
+    por_distrito = {do_mapa[chave(distritos[k])]: [v[0], v[1], round(v[2]), v[3]] for k, v in soma.items()}
     assert len(por_distrito) == 96
     print("setores:", len(setores), "| habitantes:", total)
-    salvar("atlas-populacao.json", {"passo": PASSO_SETOR, "distritos": por_distrito, "setores": setores})
+    salvar("atlas-populacao.json", {"passo": PASSO_SETOR, "distritos": por_distrito, "ipvs": "".join(grupos), "setores": setores})
 
 
 def chave(t):
     import unicodedata
     t = unicodedata.normalize("NFD", t.lower())
     return re.sub(r"[^a-z]", "", t)
+
+
+def gerar_bacias(pasta):
+    """[nome, bacia principal, área em km², escoa direto?, polígonos]"""
+    bacias = []
+    for f in baixar(pasta, "bacias", "bacia_hidrografica"):
+        p = f["properties"]
+        nome = limpar(p["nm_bacia_hidrografica"])
+        curto = re.sub(r"^Área de Contribuição Direta de Escoamento Difuso( Sul)? - ", "", nome)
+        bacias.append([re.sub(r"\s*/\s*", " / ", curto), limpar(p["nm_bacia_hidrografica_principal"]), p["qt_area_quilometro"],
+                       int(curto != nome), poligonos(f["geometry"], PASSO_BACIA)])
+    bacias.sort(key=lambda b: -b[2])
+    print("bacias:", len(bacias), "| principais:", len({b[1] for b in bacias}))
+    salvar("atlas-bacias.json", {"passo": PASSO_BACIA, "bacias": bacias})
+
+
+# ---------------------------------------------------------------- calor
+# Grade de 0,001 grau (cerca de 100 m, o detalhe real do sensor térmico).
+OESTE, SUL, LESTE, NORTE, LARG, ALT = -46.83, -24.01, -46.36, -23.35, 470, 660
+PLANETARY = "https://planetarycomputer.microsoft.com/api/"
+ANOS_CALOR, NUVENS_CENA, CIDADE_LIMPA = 3, 15, 0.85
+
+
+def distrito_de_cada_ponto():
+    with open(os.path.join(SAIDA, "distritos.geojson"), encoding="utf8") as f:
+        distritos = [(d["properties"]["nome"], d["geometry"]) for d in json.load(f)["features"]]
+    grade = [-1] * (LARG * ALT)
+    for i, (_, g) in enumerate(distritos):
+        partes = g["coordinates"] if g["type"] == "MultiPolygon" else [g["coordinates"]]
+        for aneis in partes:
+            ys = [p[1] for p in aneis[0]]
+            for lin in range(max(0, int((NORTE - max(ys)) * 1000) - 1), min(ALT, int((NORTE - min(ys)) * 1000) + 2)):
+                lat = NORTE - (lin + 0.5) / 1000
+                cortes = sorted(a[0] + (lat - a[1]) * (b[0] - a[0]) / (b[1] - a[1])
+                                for anel in aneis for a, b in zip(anel, anel[1:]) if (a[1] > lat) != (b[1] > lat))
+                for x0, x1 in zip(cortes[::2], cortes[1::2]):
+                    for col in range(max(0, math.ceil((x0 - OESTE) * 1000 - 0.5)), min(LARG, math.ceil((x1 - OESTE) * 1000 - 0.5))):
+                        grade[lin * LARG + col] = i
+    return [n for n, _ in distritos], grade
+
+
+def cenas_quentes(pasta):
+    """Passagens do Landsat com pouca nuvem, de outubro a março, nos últimos anos."""
+    arq = os.path.join(pasta, "cenas.json")
+    if not os.path.exists(arq):
+        hoje = datetime.date.today()
+        corpo = {"collections": ["landsat-c2-l2"], "intersects": {"type": "Point", "coordinates": [-46.63, -23.6]}, "limit": 200,
+                 "datetime": f"{hoje.year - ANOS_CALOR}-10-01/{hoje}",
+                 "query": {"eo:cloud_cover": {"lt": NUVENS_CENA}, "platform": {"in": ["landsat-8", "landsat-9"]}}}
+        pedido = urllib.request.Request(PLANETARY + "stac/v1/search", json.dumps(corpo).encode(), {**AGENTE, "Content-Type": "application/json"})
+        with urllib.request.urlopen(pedido, timeout=60) as r, open(arq, "wb") as f:
+            f.write(r.read())
+    with open(arq, encoding="utf8") as f:
+        return sorted(c["id"] for c in json.load(f)["features"] if int(c["properties"]["datetime"][5:7]) in (10, 11, 12, 1, 2, 3))
+
+
+def baixar_cena(pasta, cena):
+    arq = os.path.join(pasta, cena + ".npy")
+    if not os.path.exists(arq):
+        url = (f"{PLANETARY}data/v1/item/bbox/{OESTE},{SUL},{LESTE},{NORTE}/{LARG}x{ALT}.npy?collection=landsat-c2-l2&item={cena}"
+               "&assets=lwir11&assets=qa_pixel&resampling=nearest")
+        with urllib.request.urlopen(urllib.request.Request(url, headers=AGENTE), timeout=120) as r:
+            dados = r.read()
+        with open(arq, "wb") as f:
+            f.write(dados)
+    with open(arq, "rb") as f:
+        dados = f.read()
+    n = LARG * ALT
+    assert b"'<u2'" in dados[:128] and f"(3, {ALT}, {LARG})".encode() in dados[:128], "formato inesperado: " + cena
+    v = array.array("H", dados[-3 * n * 2:])
+    return v[:n], v[n:2 * n]  # temperatura e máscara de qualidade
+
+
+def png_cinza(valores):
+    linhas = b"".join(b"\1" + bytes((valores[l * LARG + c] - (valores[l * LARG + c - 1] if c else 0)) & 255 for c in range(LARG)) for l in range(ALT))
+    bloco = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+    return b"\x89PNG\r\n\x1a\n" + bloco(b"IHDR", struct.pack(">IIBBBBB", LARG, ALT, 8, 0, 0, 0, 0)) + bloco(b"IDAT", zlib.compress(linhas, 9)) + bloco(b"IEND", b"")
+
+
+def gerar_calor(pasta):
+    """Diferença entre cada ponto e a média da cidade na mesma passagem; fica a mediana das passagens."""
+    nomes, grade = distrito_de_cada_ponto()
+    dentro = [i for i, d in enumerate(grade) if d >= 0]
+    cenas = cenas_quentes(pasta)
+    with ThreadPoolExecutor(3) as fila:
+        lidas = list(fila.map(lambda c: baixar_cena(pasta, c), cenas))
+    usadas, serie, agua = [], {i: [] for i in dentro}, array.array("H", [0]) * (LARG * ALT)
+    for cena, (temp, qa) in zip(cenas, lidas):
+        # bits 0 a 4: sem dado, borda de nuvem, cirro, nuvem, sombra de nuvem
+        bons = [i for i in dentro if temp[i] and not qa[i] & 31]
+        limpo = len(bons) / len(dentro)
+        if limpo < CIDADE_LIMPA:
+            print(f"   {cena}: só {limpo:.0%} da cidade sem nuvem, fora")
+            continue
+        media = sum(temp[i] for i in bons) / len(bons)
+        print(f"   {cena}: {limpo:.0%} sem nuvem, média {media * 0.00341802 + 149 - 273.15:.1f} °C")
+        for i in bons:
+            serie[i].append((temp[i] - media) * 0.00341802)
+            agua[i] += qa[i] >> 7 & 1
+        usadas.append(cena[17:25])
+    assert len(usadas) >= 5, "poucas passagens limpas"
+    valores, por_distrito, todos = [0] * (LARG * ALT), {}, []
+    for i in dentro:
+        if serie[i]:
+            m = statistics.median(serie[i])
+            valores[i] = max(1, min(255, round(m * 8) + 128))
+            if agua[i] * 2 < len(serie[i]):  # as represas não entram na média do distrito
+                por_distrito.setdefault(nomes[grade[i]], []).append(m)
+            todos.append(m)
+    assert len(por_distrito) == 96
+    todos.sort()
+    print("calor:", len(usadas), "passagens | percentis 2/10/25/50/75/90/98:", [round(todos[int(len(todos) * q)], 1) for q in (.02, .1, .25, .5, .75, .9, .98)])
+    # cinza do PNG: 0 é fora da cidade; o resto é (diferença em °C) * 8 + 128
+    salvar("atlas-calor.json", {"limites": [OESTE, SUL, LESTE, NORTE], "passagens": len(usadas), "de": min(usadas)[:4], "ate": max(usadas)[:4],
+                                "distritos": {k: round(sum(v) / len(v), 1) for k, v in sorted(por_distrito.items())},
+                                "png": base64.b64encode(png_cinza(valores)).decode()})
 
 
 # prédios que o GeoSampa não traz: nome no mapa, busca no OpenStreetMap, descrição
@@ -268,3 +409,5 @@ if __name__ == "__main__":
     gerar_verde(pasta)
     gerar_populacao(pasta)
     gerar_pontos(pasta)
+    gerar_bacias(pasta)
+    gerar_calor(pasta)

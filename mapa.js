@@ -986,7 +986,9 @@ window.MapaSP = (() => {
   const mapaVisivel = () => !(celular.matches && document.body.dataset.aba === 'mais');
 
   async function lerAvioes() {
-    for (const f of FONTES_AVIOES) {
+    // a adsb.fi aceita uma leitura por segundo: se outra aba chegou junto, vale esperar e tentar de novo
+    for (const f of [...FONTES_AVIOES, null, FONTES_AVIOES[0]]) {
+      if (!f) { await new Promise(r => setTimeout(r, 2000 + Math.random() * 3000)); continue; }
       try {
         // o parâmetro t evita a cópia guardada pelo proxy
         const d = JSON.parse(await viaProxy(`${f.url}?t=${Date.now()}`)), lista = d.ac || d.aircraft;
@@ -1262,7 +1264,7 @@ window.MapaSP = (() => {
       ligada: () => camadas.onibus, visivel: mapaVisivel,
       enquadrarSozinho: () => celular.matches && !vistaDoLink,
       margens: () => celular.matches ? { top: 40, bottom: 30, left: 40, right: 110 } : { top: 70, bottom: 120, left: 330, right: 60 } });
-    AtlasSP.iniciar({ esc, css, mapa: () => map, popup: abrirPopup });
+    AtlasSP.iniciar({ esc, css, mapa: () => map, popup: abrirPopup, fecharPopup: () => popup?.remove() });
     if (estiloPronto) montarCamadas();
     renderizarPainelLinhas();
     aplicarCamadas();
