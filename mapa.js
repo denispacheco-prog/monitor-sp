@@ -690,7 +690,6 @@ window.MapaSP = (() => {
       if (noti) return abrirPopupNoticias(noti.properties.lugar);
       const ene = fs.find(f => f.layer.id === 'energia');
       if (ene) return abrirPopupEnergia(energia.regioes.find(r => r.id === ene.properties.id));
-      if (AtlasSP.cliquePonto(e)) return;
       const cron = fs.find(f => f.layer.id === 'alagamentos-cronicos');
       const lin = fs.find(f => f.layer.id === 'linhas-traco');
       const dis = fs.find(f => f.layer.id === 'distritos-fill');

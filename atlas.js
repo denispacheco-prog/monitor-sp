@@ -1,6 +1,6 @@
 // ============================================================
 // ATLAS — a cidade em dados que não são de tempo real, por baixo do mapa ao vivo.
-// Um tema colorido por vez; os pontos de interesse podem ficar por cima dele.
+// Um tema colorido por vez.
 // Só no navegador do computador: no celular o Monitor é clima, ônibus e alertas.
 // Cada arquivo só é baixado quando o tema é ligado pela primeira vez.
 // Dados: dados/atlas-*.json, gerados por ferramentas/gerar-atlas.py (GeoSampa).
@@ -50,12 +50,11 @@ window.AtlasSP = (() => {
     bacias: { nome: 'Bacias hidrográficas', arquivo: 'atlas-bacias.json', camadas: ['atlas-bacias', 'atlas-bacias-borda', 'atlas-bacias-nome', 'atlas-bacias-principal'],
       fonte: 'Para qual rio ou represa vai a água da chuva. GeoSampa, Prefeitura de São Paulo.' },
   };
-  const PONTOS = { t: { nome: 'Turismo e cultura', cor: '--sec-ocre' }, p: { nome: 'Prédios públicos', cor: '--sec-petroleo' } };
 
   const $ = id => document.getElementById(id);
   const num = n => n.toLocaleString('pt-BR');
   const dados = {};               // arquivo -> conteúdo pronto para o mapa
-  let app = null, tema = '', pontos = { t: false, p: false }, falhou = false, ouvindo = false;
+  let app = null, tema = '', falhou = false;
 
   // ---------------------------------------------------------- dados
   // [x, y, dx, dy, ...] em passos da grade -> anel de coordenadas
@@ -81,8 +80,6 @@ window.AtlasSP = (() => {
       return { areas: colecao(fs), nomes: colecao(nomes) };
     },
     'atlas-populacao.json': d => ({ distritos: d.distritos, setores: colecao(d.setores.map(([hab, ...aneis], i) => poligono(aneis, d.passo, { hab, ipvs: +(d.ipvs?.[i] || 0) }))) }),
-    'atlas-pontos.json': d => colecao(d.map(([grupo, nome, lon, lat, tipo, texto, endereco, site]) => ({ type: 'Feature',
-      properties: { grupo, nome, tipo, texto, endereco, site }, geometry: { type: 'Point', coordinates: [lon, lat] } }))),
   };
   PREPARAR['atlas-bacias.json'] = d => {
     const fs = [], nomes = [], grupos = {};
@@ -140,7 +137,7 @@ window.AtlasSP = (() => {
   }
 
   // ---------------------------------------------------------- mapa
-  // O tema entra por baixo das ruas; os pontos, por baixo de tudo o que é ao vivo.
+  // O tema entra por baixo das ruas e de tudo o que é ao vivo.
   const debaixoDasRuas = () => app.mapa().getStyle().layers.find(l => l['source-layer'] === 'transportation')?.id;
   const escuro = () => document.body.classList.contains('dark-theme');
 
@@ -191,46 +188,11 @@ window.AtlasSP = (() => {
       map.addLayer({ id: 'atlas-bacias-principal', type: 'symbol', source: 'atlas-bacias-nomes', maxzoom: 11.2, filter: ['has', 'principal'],
         layout: { 'text-field': ['get', 'nome'], 'text-font': ['Noto Sans Bold'], 'text-size': 13, 'text-max-width': 9 }, paint: letra }, 'linhas-brilho');
     }
-    const pts = dados['atlas-pontos.json'];
-    if (pts && !map.getSource('atlas-pontos')) {
-      icone(map);
-      map.addSource('atlas-pontos', { type: 'geojson', data: pts });
-      const antes = 'linhas-brilho', cor = ['match', ['get', 'grupo'], 'p', app.css(PONTOS.p.cor), app.css(PONTOS.t.cor)];
-      map.addLayer({ id: 'atlas-pontos', type: 'symbol', source: 'atlas-pontos', layout: {
-          'icon-image': ['match', ['get', 'grupo'], 'p', 'atlas-quadrado', 'atlas-losango'], 'icon-size': ['interpolate', ['linear'], ['zoom'], 10, 0.2, 12, 0.32, 14, 0.55],
-          'icon-allow-overlap': true, 'text-field': ['step', ['zoom'], '', 13, ['get', 'nome']], 'text-font': ['Noto Sans Regular'], 'text-size': 11,
-          'text-anchor': 'top', 'text-offset': [0, 0.8], 'text-max-width': 9, 'text-optional': true },
-        paint: { 'icon-color': cor, 'icon-halo-color': fundo, 'icon-halo-width': 1.5, 'text-color': texto, 'text-halo-color': fundo, 'text-halo-width': 1.5 } }, antes);
-      // o ouvinte sobrevive à troca de tema claro/escuro: basta ligar uma vez
-      if (!ouvindo) { map.on('mouseenter', 'atlas-pontos', mao); map.on('mouseleave', 'atlas-pontos', semMao); ouvindo = true; }
-    }
     mostrar();
   }
-  const mao = () => { app.mapa().getCanvas().style.cursor = 'pointer'; };
-  const semMao = () => { app.mapa().getCanvas().style.cursor = ''; };
-
-  // formas próprias, para não confundir com os círculos das notícias e das estações
-  function icone(map) {
-    const desenho = (nome, f) => {
-      if (map.hasImage(nome)) return;
-      const t = 48, cv = document.createElement('canvas');
-      cv.width = cv.height = t;
-      const g = cv.getContext('2d');
-      g.fillStyle = '#000';
-      f(g);
-      map.addImage(nome, g.getImageData(0, 0, t, t), { sdf: true });
-    };
-    desenho('atlas-losango', g => { g.translate(24, 24); g.rotate(Math.PI / 4); g.beginPath(); g.roundRect(-12, -12, 24, 24, 4); g.fill(); });
-    desenho('atlas-quadrado', g => { g.beginPath(); g.roundRect(12, 12, 24, 24, 4); g.fill(); });
-  }
-
   function mostrar() {
     const map = app.mapa();
     for (const [k, t] of Object.entries(TEMAS)) for (const id of t.camadas) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', k === tema ? 'visible' : 'none');
-    if (map.getLayer('atlas-pontos')) {
-      map.setLayoutProperty('atlas-pontos', 'visibility', pontos.t || pontos.p ? 'visible' : 'none');
-      map.setFilter('atlas-pontos', ['in', ['get', 'grupo'], ['literal', Object.keys(pontos).filter(k => pontos[k])]]);
-    }
   }
 
   // ---------------------------------------------------------- balões
@@ -241,16 +203,6 @@ window.AtlasSP = (() => {
     if (!map?.getLayer(camada) || map.getLayoutProperty(camada, 'visibility') === 'none') return null;
     const { x, y } = e.point;
     return map.queryRenderedFeatures([[x - folga, y - folga], [x + folga, y + folga]], { layers: [camada] })[0] || null;
-  }
-  function cliquePonto(e) {
-    const f = app && achar(e, 'atlas-pontos', 8);
-    if (!f) return false;
-    const p = f.properties, esc = app.esc;
-    app.popup(f.geometry.coordinates, `<div class="pop-sub">${esc(p.tipo)}</div><div class="pop-titulo">${esc(p.nome)}</div>
-      ${p.texto ? `<div class="pop-corpo">${esc(p.texto)}</div>` : ''}
-      ${p.endereco ? `<div class="pop-atual">${esc(p.endereco)}</div>` : ''}
-      ${/^https?:/.test(p.site) ? `<div class="pop-atual"><a href="${esc(p.site)}" target="_blank" rel="noopener">Site ↗</a></div>` : ''}`);
-    return true;
   }
   // com um tema ligado, clicar na cidade fala do tema, e não do tempo agora
   function cliqueTema(e, distrito) {
@@ -310,7 +262,7 @@ window.AtlasSP = (() => {
       calor: () => escala(CALOR.map(f => [f[i + 1], f[1]])) + '<p>Quantos °C o chão e os telhados ficam acima ou abaixo da média da cidade, que inclui as matas. É a temperatura da superfície, não a do ar.</p>',
       bacias: () => chave(Object.entries(BACIAS).map(([nome, c]) => [c, nome.replace('/', ' / ')])),
     };
-    $('atlas-atual').textContent = t ? t.nome : pontos.t || pontos.p ? 'Pontos de interesse' : '';
+    $('atlas-atual').textContent = t ? t.nome : '';
     $('atlas-legenda').innerHTML = falhou ? '<p>Não foi possível carregar esta camada. Tente de novo.</p>'
       : !t ? ''
       : legenda[tema]()
@@ -329,8 +281,6 @@ window.AtlasSP = (() => {
     app = opcoes;
     $('atlas-temas').innerHTML = [['', 'Nenhum'], ...Object.entries(TEMAS).map(([k, t]) => [k, t.nome])]
       .map(([k, nome]) => `<label><input type="radio" name="atlas-tema" value="${k}"${k === tema ? ' checked' : ''}>${nome}</label>`).join('');
-    $('atlas-pontos').innerHTML = Object.entries(PONTOS)
-      .map(([k, p]) => `<label><input type="checkbox" value="${k}"><i class="atlas-marca ${k}" style="background:var(${p.cor})"></i>${p.nome}</label>`).join('');
     $('atlas-abrir').addEventListener('click', () => {
       const abrir = $('atlas-corpo').hidden;
       $('atlas-corpo').hidden = !abrir;
@@ -342,12 +292,8 @@ window.AtlasSP = (() => {
       mostrar();
       if (tema) ligar(TEMAS[tema].arquivo); else { falhou = false; painel(); }
     });
-    $('atlas-pontos').addEventListener('change', e => {
-      pontos[e.target.value] = e.target.checked;
-      if (e.target.checked) ligar('atlas-pontos.json'); else { mostrar(); painel(); }
-    });
     painel();
   }
 
-  return { iniciar, montar: () => { montar(); if (app) painel(); }, cliquePonto, cliqueTema };
+  return { iniciar, montar: () => { montar(); if (app) painel(); }, cliqueTema };
 })();

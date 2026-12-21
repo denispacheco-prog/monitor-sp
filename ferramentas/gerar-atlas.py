@@ -9,10 +9,8 @@ Saída em dados/:
                         totais por distrito (Censo 2022)
   atlas-bacias.json     bacias hidrográficas
   atlas-calor.json      calor da superfície, medido pelos satélites Landsat 8 e 9
-  atlas-pontos.json     pontos turísticos, museus, subprefeituras e outros prédios públicos
 
-Fonte: GeoSampa, Prefeitura de São Paulo (WFS aberto). Os prédios públicos que o
-GeoSampa não traz vêm do OpenStreetMap (ODbL), e as cenas do Landsat (USGS), do
+Fontes: GeoSampa, Prefeitura de São Paulo (WFS aberto), e as cenas do Landsat (USGS), do
 Planetary Computer, que é aberto e sem chave. Rode uma ou duas vezes por ano.
 
 Contornos: cada anel é uma lista só de números, [x, y, dx, dy, dx, dy, ...], em passos
@@ -29,7 +27,6 @@ import re
 import statistics
 import struct
 import tempfile
-import time
 import urllib.parse
 import urllib.request
 import zlib
@@ -313,87 +310,6 @@ def gerar_calor(pasta):
                                 "png": base64.b64encode(png_cinza(valores)).decode()})
 
 
-# prédios que o GeoSampa não traz: nome no mapa, busca no OpenStreetMap, descrição
-PREDIOS = [
-    ("Câmara Municipal de São Paulo", "Câmara Municipal de São Paulo, Viaduto Jacareí", "Poder Legislativo do município"),
-    ("Assembleia Legislativa (Alesp)", "Assembleia Legislativa do Estado de São Paulo", "Poder Legislativo do estado"),
-    ("Tribunal de Contas do Município", "Tribunal de Contas do Município de São Paulo", "Fiscaliza as contas da Prefeitura"),
-    ("Tribunal de Contas do Estado", "Tribunal de Contas do Estado de São Paulo, Avenida Rangel Pestana", "Fiscaliza as contas do estado"),
-    ("Ministério Público de São Paulo", "Ministério Público do Estado de São Paulo, Rua Riachuelo", "Sede do Ministério Público estadual"),
-    ("Tribunal Regional Eleitoral", "Tribunal Regional Eleitoral de São Paulo, Rua Francisca Miquelina", "Justiça Eleitoral no estado"),
-    ("Tribunal Regional Federal da 3ª Região", "Tribunal Regional Federal, Avenida Paulista, São Paulo", "Justiça Federal"),
-]
-PUBLICOS_NO_TURISMO = {"Edifício Matarazzo - Prefeitura de São Paulo": "Sede da Prefeitura", "Palácio dos Bandeirantes": "Sede do governo do estado",
-                       "Palácio da Justiça": "Sede do Tribunal de Justiça", "Edifício Martinelli": None}
-
-
-def buscar_predio(pasta, nome, busca):
-    arq = os.path.join(pasta, "osm-" + chave(nome) + ".json")
-    if not os.path.exists(arq):
-        url = "https://nominatim.openstreetmap.org/search?" + urllib.parse.urlencode(
-            {"q": busca, "format": "json", "limit": 1, "viewbox": "-46.85,-23.35,-46.35,-24.0", "bounded": 1})
-        with urllib.request.urlopen(urllib.request.Request(url, headers=AGENTE), timeout=60) as r, open(arq, "wb") as f:
-            f.write(r.read())
-        time.sleep(1.2)  # regra de uso do Nominatim: no máximo uma busca por segundo
-    with open(arq, encoding="utf8") as f:
-        achado = json.load(f)
-    if not achado:
-        print("  não achei:", nome)
-        return None
-    return [round(float(achado[0]["lon"]), 5), round(float(achado[0]["lat"]), 5)], achado[0]["display_name"]
-
-
-REPETIDOS = {"Pinacoteca de São Paulo (Pinacoteca da Luz)"}  # está como Pina Luz
-COMUNS = {"museu", "museus", "paulo", "cidade", "universidade", "parque", "casa", "arte", "estado", "instituto", "centro", "historico", "cultural", "memorial", "colecao"}
-
-
-def proprias(nome):
-    """As palavras que distinguem um lugar: sem elas, dois nomes só se parecem."""
-    return {chave(p) for p in nome.split() if len(chave(p)) > 3} - COMUNS
-
-
-def metros(a, b):
-    return math.hypot((a[0] - b[0]) * 101900, (a[1] - b[1]) * 111320)
-
-
-def gerar_pontos(pasta):
-    """[grupo, nome, lon, lat, tipo, texto, endereço, site]; grupo: t turismo e cultura, p prédio público."""
-    pontos = []
-    for f in baixar(pasta, "turismo", "turismo"):
-        p, (x, y) = f["properties"], f["geometry"]["coordinates"]
-        nome = limpar(p["nm_atrativo_turistico"])
-        site = limpar(p["tx_website"])
-        texto = limpar(p["tx_atrativo_turistico"])
-        if len(texto) > 230:  # só o começo, até o fim de uma frase ou palavra
-            corte = texto[:230]
-            fim = corte.rfind(". ")
-            texto = corte[:fim + 1] if fim > 90 else corte[:corte.rfind(" ")] + "…"
-        publico = PUBLICOS_NO_TURISMO.get(nome)
-        tipo = limpar(p["tx_subcategoria_ponto_turistico"]).split(",")[0].capitalize()
-        pontos.append(["p" if publico else "t", "Prefeitura de São Paulo" if "Prefeitura" in nome and publico else nome, round(x, 5), round(y, 5),
-                       publico or tipo, texto, limpar(p["nm_endereco"]), site if site.startswith("http") else ""])
-    for f in baixar(pasta, "museus", "equipamento_cultura_museus"):
-        p, g = f["properties"], f["geometry"]
-        nome, lugar = titulo(p["nm_equipamento"]), g["coordinates"]
-        # o mesmo museu costuma estar nas duas listas, com nomes diferentes
-        if nome in REPETIDOS or any(metros(lugar, q[2:4]) < 70 or (metros(lugar, q[2:4]) < 500 and proprias(nome) & proprias(q[1])) for q in pontos):
-            continue
-        pontos.append(["t", nome, round(lugar[0], 5), round(lugar[1], 5), "Museu", "", titulo(p["tx_endereco_equipamento"]), ""])
-    for f in baixar(pasta, "subprefeituras", "sede_subprefeitura"):
-        p, (x, y) = f["properties"], f["geometry"]["coordinates"]
-        nome = titulo(p["nm_equipamento"].split("/")[0]).replace("M'boi", "M'Boi")
-        fone = limpar(p["tx_numero_telefone"])
-        pontos.append(["p", "Subprefeitura " + nome, round(x, 5), round(y, 5), "Subprefeitura",
-                       limpar(p["tx_horario_funcionamento"]) + (f" · (11) {fone}" if fone else ""), titulo(p["tx_endereco_equipamento"]), ""])
-    for nome, busca, descricao in PREDIOS:
-        achado = buscar_predio(pasta, nome, busca)
-        if achado:
-            print("  ", nome, "->", achado[1][:110])
-            pontos.append(["p", nome, *achado[0], descricao, "", "", ""])
-    print("pontos:", len(pontos))
-    salvar("atlas-pontos.json", pontos)
-
-
 def salvar(nome, dados):
     arq = os.path.join(SAIDA, nome)
     with open(arq, "w", encoding="utf8", newline="\n") as f:
@@ -408,6 +324,5 @@ if __name__ == "__main__":
     os.makedirs(pasta, exist_ok=True)
     gerar_verde(pasta)
     gerar_populacao(pasta)
-    gerar_pontos(pasta)
     gerar_bacias(pasta)
     gerar_calor(pasta)
