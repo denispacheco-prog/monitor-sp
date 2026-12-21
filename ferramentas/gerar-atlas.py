@@ -8,10 +8,13 @@ Saída em dados/:
   atlas-populacao.json  densidade e vulnerabilidade social (IPVS) por setor censitário e
                         totais por distrito (Censo 2022)
   atlas-bacias.json     bacias hidrográficas
+  atlas-risco.json      áreas de risco: deslizamento e erosão, enchente e alagamento
   atlas-calor.json      calor da superfície, medido pelos satélites Landsat 8 e 9
 
 Fontes: GeoSampa, Prefeitura de São Paulo (WFS aberto), e as cenas do Landsat (USGS), do
 Planetary Computer, que é aberto e sem chave. Rode uma ou duas vezes por ano.
+
+Cada arquivo leva "baixado" (ano-mês), e o painel do Atlas mostra essa data.
 
 Contornos: cada anel é uma lista só de números, [x, y, dx, dy, dx, dy, ...], em passos
 de uma grade fixa. Arredondar todos na mesma grade mantém os vizinhos encostados.
@@ -52,6 +55,11 @@ def baixar(pasta, nome, camada, **filtros):
             f.write(dados)
     with open(arq, encoding="utf8") as f:
         return json.load(f)["features"]
+
+
+def quando(pasta, nome):
+    """Ano e mês em que o arquivo foi baixado."""
+    return datetime.date.fromtimestamp(os.path.getmtime(os.path.join(pasta, nome))).isoformat()[:7]
 
 
 def baixar_setores(pasta):
@@ -151,7 +159,7 @@ def gerar_verde(pasta):
             pracas.append([limpar(f"{tipo} {nome}") if nome else "", round(float(p["area_metro"] or 0)), g])
     saida.sort(key=lambda x: -x[2])
     print("parques:", len(saida), "| praças:", len(pracas))
-    salvar("atlas-verde.json", {"passo": PASSO_VERDE, "parques": saida, "pracas": pracas})
+    salvar("atlas-verde.json", {"baixado": quando(pasta, "parques.json"), "passo": PASSO_VERDE, "parques": saida, "pracas": pracas})
 
 
 def gerar_populacao(pasta):
@@ -185,7 +193,7 @@ def gerar_populacao(pasta):
     por_distrito = {do_mapa[chave(distritos[k])]: [v[0], v[1], round(v[2]), v[3]] for k, v in soma.items()}
     assert len(por_distrito) == 96
     print("setores:", len(setores), "| habitantes:", total)
-    salvar("atlas-populacao.json", {"passo": PASSO_SETOR, "distritos": por_distrito, "ipvs": "".join(grupos), "setores": setores})
+    salvar("atlas-populacao.json", {"baixado": quando(pasta, "setores0.json"), "passo": PASSO_SETOR, "distritos": por_distrito, "ipvs": "".join(grupos), "setores": setores})
 
 
 def chave(t):
@@ -196,16 +204,95 @@ def chave(t):
 
 def gerar_bacias(pasta):
     """[nome, bacia principal, área em km², escoa direto?, polígonos]"""
-    bacias = []
+    bacias, datas = [], []
     for f in baixar(pasta, "bacias", "bacia_hidrografica"):
         p = f["properties"]
         nome = limpar(p["nm_bacia_hidrografica"])
+        datas.append(p["dt_atualizacao"][:7])
         curto = re.sub(r"^Área de Contribuição Direta de Escoamento Difuso( Sul)? - ", "", nome)
         bacias.append([re.sub(r"\s*/\s*", " / ", curto), limpar(p["nm_bacia_hidrografica_principal"]), p["qt_area_quilometro"],
                        int(curto != nome), poligonos(f["geometry"], PASSO_BACIA)])
     bacias.sort(key=lambda b: -b[2])
     print("bacias:", len(bacias), "| principais:", len({b[1] for b in bacias}))
-    salvar("atlas-bacias.json", {"passo": PASSO_BACIA, "bacias": bacias})
+    salvar("atlas-bacias.json", {"baixado": quando(pasta, "bacias.json"), "atualizado": max(datas), "passo": PASSO_BACIA, "bacias": bacias})
+
+
+# O cadastro de risco vem em maiúsculas e sem acento. As palavras acentuadas saem dos nomes que
+# o site já tem; estas completam o que falta lá.
+ACENTUADAS = """São João José Córrego Chácara Sítio Paraná Água Três Vitória União Régia Pêssego Antônio Conceição Brás Babilônia
+André Brasilândia Constituição Galvão Rebouças Macedônia Colônia Assunção Camélias Americanópolis Gráficos Índio Rômulo Curuçá
+Jaguaré Palácio Dário Germânia Lídia Mandrágoras Iguaçu Saverio Grajaú Tomé Colégio Manacás Maré Flávia Igarapé Mônica Árvore
+Letícia Barão Jaçanã Bárbara Imbé Carrão Dorotéia Ribeirão Heliópolis América Constância Mário Efigênia Virgínia Araribá
+Régis Cantareira Belém Guarujá Eugênio Evocação Lourenço Fumaça Consórcio Praça Cássia Frazão Júlio Itápolis Bancário Itajaí
+Cecília Núcleo Paquetá Saúde Simão Itatiaia Gervásio Bolívar Metalúrgica Canaã Japão Zélia Sumaré Maringá Marília Leão Gás
+Canindé Sanitário Itaberaba Aricanduva Maracanã Tietê Quilômetro Jerônimo Tamanduateí Ofélia Previdência Olímpio Sílvia Jóia
+Bulhões Luzia Verônia Cândido Ocupação Balneário Fábrica Ipê Pirajuçara Centenário Icaraí Satélite Triângulo Líder Violão
+Félix Dragão Favela Ângela Ângelo Amélia Amália Lúcia Tomás Céu Paraíso Paraisópolis Esperança Sebastião Itália Ítalo Ávila
+Jacuí Marabá Açor Horizonte Jaraguá Faiçal Etelvina Piscinão Rincão Virgílio Estância Aparecida Senhora Glória Fátima Mauá
+Inês Lázaro Inácio Afeganistão Vietnã Esperantinópolis Carombé Macário Grevília Triângulo""".split()
+SEM_ACENTO = {"gleba", "flor", "ipanema", "taipas"}  # há grafias antigas nas listas do site
+TROCAS = [(r"\xad", ""), (r"\bJD\b\.?", "JARDIM"), (r"\bAV\b\.?", "AVENIDA"), (r"\bN\.?S\.?\b|\bN SRA\b", "NOSSA SENHORA"), (r"\bD[' ]?AGUA\b", "D'ÁGUA"),
+          (r"\bA ?\.? ?E ?\.? CARVALHO", "A. E. CARVALHO"), (r"\bESTRADADOPESSEGO\b", "ESTRADA DO PÊSSEGO"), (r"\bNOVAVITORIA\b", "NOVA VITÓRIA"),
+          (r"\bTRINGULO\b", "TRIÂNGULO"), (r"\bPRIMEIRO D ABRIL\b", "PRIMEIRO DE ABRIL")]
+
+
+def acentos():
+    contagem = {}
+    textos = [p for p in ACENTUADAS for _ in range(3)]
+    for nome in ("lugares.json", "distritos.geojson"):
+        with open(os.path.join(SAIDA, nome), encoding="utf8") as f:
+            textos += re.findall(r"[^\W\d_]+", f.read())
+    for p in textos:
+        if len(p) > 2:
+            c = contagem.setdefault(chave(p), {})
+            c[p.lower()] = c.get(p.lower(), 0) + 1
+    # só vale a forma acentuada que for a mais comum
+    return {k: max(c, key=c.get) for k, c in contagem.items() if max(c, key=c.get) != k and k not in SEM_ACENTO}
+
+
+def nome_proprio(t, mapa):
+    def palavra(m):
+        p = m.group(0).lower()
+        if re.fullmatch(r"i{1,3}|iv|vi{0,3}|ix|x{1,2}|xv|cptm|sabesp|cdhu|ubs|ceu", p) and m.group(0).isupper():
+            return m.group(0)
+        if m.start() and p in MINUSCULAS and m.string[m.end():m.end() + 1] != ".":
+            return p
+        p = mapa.get(p, p)
+        return p[:1].upper() + p[1:]
+    t = limpar(t)
+    for de, para in TROCAS:
+        t = re.sub(de, para, t)
+    t = re.sub(r"[^\W\d_]+", palavra, t).replace("D'Á", "d'Á")
+    return re.sub(r"\s*\(\s*", " (", re.sub(r"\s*/\s*", " / ", t))
+
+
+def gerar_risco(pasta):
+    """[tipo, grau, nome, o que acontece, moradias, vistoria, polígonos]; tipo: t terra, a água; grau 0 é "em monitoramento"."""
+    mapa, areas, datas, fora = acentos(), [], [], 0
+    terra = {"ESCORREGAMENTO": "Deslizamento", "SOLAPAMENTO": "Erosão da margem do córrego", "ESCORREGAMENTO/SOLAPAMENTO": "Deslizamento e erosão da margem"}
+    for f in baixar(pasta, "risco-terra", "area_risco_geologico"):
+        p = f["properties"]
+        datas.append(p["dt_atualizacao"][:7])
+        grau = limpar(p["tx_grau_de_risco_geologico"]).upper()
+        if grau == "AREA ENCERRADA":
+            fora += 1
+            continue
+        areas.append(["t", 0 if "MONITORAMENTO" in grau else int(grau[1]), nome_proprio(p["nm_area_risco"], mapa), terra[p["tx_tipo_processo_geologico"]],
+                      int(p["qt_moradia"] or 0), (p["dt_vistoria"] or "")[:7], poligonos(f["geometry"], PASSO_VERDE)])
+    for f in baixar(pasta, "risco-agua", "risco_hidrologico"):
+        p = f["properties"]
+        t = chave(p["tx_tipo_processo"] or "")
+        partes = [n for c, n in (("enchente", "enchente"), ("inu", "inundação"), ("alagamento", "alagamento"), ("enxurrada", "enxurrada")) if c in t]
+        assert partes, p["tx_tipo_processo"]
+        o_que = (", ".join(partes[:-1]) + " e " + partes[-1] if len(partes) > 1 else partes[0]).capitalize()
+        areas.append(["a", int(limpar(p["tx_grau_risco_hidrologico"])[1]), nome_proprio(p["nm_area_risco_hidrologico"], mapa), o_que,
+                      int(p["qt_moradia"] or 0), (p["dt_vistoria"] or "")[:7], poligonos(f["geometry"], PASSO_VERDE)])
+    areas.sort(key=lambda a: a[1])  # o risco mais alto é desenhado por cima
+    assert all(0 <= a[1] <= 4 for a in areas)
+    vistorias = [a[5] for a in areas if a[5]]
+    print("risco:", len(areas), "áreas |", fora, "encerradas fora | sem contorno:", sum(not a[6] for a in areas))
+    salvar("atlas-risco.json", {"baixado": quando(pasta, "risco-terra.json"), "atualizado": max(datas), "de": min(vistorias)[:4], "ate": max(vistorias)[:4],
+                                "passo": PASSO_VERDE, "areas": areas})
 
 
 # ---------------------------------------------------------------- calor
@@ -305,7 +392,7 @@ def gerar_calor(pasta):
     todos.sort()
     print("calor:", len(usadas), "passagens | percentis 2/10/25/50/75/90/98:", [round(todos[int(len(todos) * q)], 1) for q in (.02, .1, .25, .5, .75, .9, .98)])
     # cinza do PNG: 0 é fora da cidade; o resto é (diferença em °C) * 8 + 128
-    salvar("atlas-calor.json", {"limites": [OESTE, SUL, LESTE, NORTE], "passagens": len(usadas), "de": min(usadas)[:4], "ate": max(usadas)[:4],
+    salvar("atlas-calor.json", {"baixado": quando(pasta, "cenas.json"), "limites": [OESTE, SUL, LESTE, NORTE], "passagens": len(usadas), "de": min(usadas)[:4], "ate": max(usadas)[:4],
                                 "distritos": {k: round(sum(v) / len(v), 1) for k, v in sorted(por_distrito.items())},
                                 "png": base64.b64encode(png_cinza(valores)).decode()})
 
@@ -325,4 +412,5 @@ if __name__ == "__main__":
     gerar_verde(pasta)
     gerar_populacao(pasta)
     gerar_bacias(pasta)
+    gerar_risco(pasta)
     gerar_calor(pasta)

@@ -39,21 +39,35 @@ window.AtlasSP = (() => {
     'Guarapiranga': '#9673ab', 'Billings': '#b9705f', 'Rio Cabuçu de Cima': '#c07ea0', 'Rio Capivari/Rio Branco': '#5f9a68',
   };
   const VERDE = { claro: { parque: '#3d8a52', praca: '#8fbf4d' }, escuro: { parque: '#3f9a5c', praca: '#a9c95a' } };
+  // risco de 1 a 4: terra (deslizamento) e água (enchente)
+  const RISCO = {
+    t: { claro: ['#ecc79d', '#d99a5b', '#b9622a', '#7c330c'], escuro: ['#5d3d22', '#96592a', '#d08344', '#ffc48c'] },
+    a: { claro: ['#cfc4ea', '#a592d6', '#7455b8', '#432180'], escuro: ['#3d3363', '#6350a0', '#9480d8', '#d3c6ff'] },
+  };
+  const GRAUS_RISCO = ['Em monitoramento', 'R1, baixo', 'R2, médio', 'R3, alto', 'R4, muito alto'];
+  // dados: de quando é a informação; pode depender do que veio no arquivo
+  const GEOSAMPA = ['GeoSampa, Prefeitura de São Paulo', 'https://geosampa.prefeitura.sp.gov.br'];
   const TEMAS = {
     verde: { nome: 'Parques e áreas verdes', arquivo: 'atlas-verde.json', camadas: ['atlas-verde', 'atlas-verde-borda', 'atlas-verde-nome'],
-      fonte: 'Parques, reservas e praças que já existem. GeoSampa, Prefeitura de São Paulo.' },
+      dados: () => 'Cadastro da Prefeitura, só o que já existe', fonte: GEOSAMPA },
     populacao: { nome: 'População e densidade', arquivo: 'atlas-populacao.json', camadas: ['atlas-densidade'],
-      fonte: 'Por setor censitário. Censo 2022, IBGE, via GeoSampa.' },
+      dados: () => 'Censo 2022, por setor censitário', fonte: ['IBGE, via GeoSampa', GEOSAMPA[1]] },
     vulneravel: { nome: 'Vulnerabilidade social', arquivo: 'atlas-populacao.json', camadas: ['atlas-vulneravel'],
-      fonte: 'Índice Paulista de Vulnerabilidade Social 2022, Seade, via GeoSampa. Junta renda e condições das famílias em cada setor censitário.' },
-    calor: { nome: 'Ilhas de calor', arquivo: 'atlas-calor.json', camadas: ['atlas-calor'], fonte: '' },
+      dados: () => 'Índice Paulista de Vulnerabilidade Social 2022', fonte: ['Seade, via GeoSampa', GEOSAMPA[1]] },
+    calor: { nome: 'Ilhas de calor', arquivo: 'atlas-calor.json', camadas: ['atlas-calor'],
+      dados: d => `${d.passagens} passagens de satélite, de outubro a março, ${d.de}–${d.ate}, por volta das 10h`, fonte: ['Landsat 8 e 9, USGS', 'https://www.usgs.gov/landsat-missions'] },
     bacias: { nome: 'Bacias hidrográficas', arquivo: 'atlas-bacias.json', camadas: ['atlas-bacias', 'atlas-bacias-borda', 'atlas-bacias-nome', 'atlas-bacias-principal'],
-      fonte: 'Para qual rio ou represa vai a água da chuva. GeoSampa, Prefeitura de São Paulo.' },
+      dados: d => `Atualizados em ${mes(d.atualizado)}`, fonte: GEOSAMPA },
+    risco: { nome: 'Áreas de risco', arquivo: 'atlas-risco.json', camadas: ['atlas-risco', 'atlas-risco-borda'],
+      dados: d => `Atualizados em ${mes(d.atualizado)}, com vistorias de ${d.de} a ${d.ate}`, fonte: GEOSAMPA },
   };
+  const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  const mes = t => t ? `${MESES[t.slice(5, 7) - 1]}/${t.slice(0, 4)}` : '—';   // '2026-08' -> 'ago/2026'
 
   const $ = id => document.getElementById(id);
   const num = n => n.toLocaleString('pt-BR');
   const dados = {};               // arquivo -> conteúdo pronto para o mapa
+  const info = {};                // arquivo -> datas que vieram nele
   let app = null, tema = '', falhou = false;
 
   // ---------------------------------------------------------- dados
@@ -92,6 +106,8 @@ window.AtlasSP = (() => {
     const principais = Object.entries(grupos).map(([nome, [x, y, s]]) => ({ type: 'Feature', properties: { nome, principal: true, km2: s }, geometry: { type: 'Point', coordinates: [x / s, y / s] } }));
     return { areas: colecao(fs), nomes: colecao([...nomes, ...principais]) };
   };
+  PREPARAR['atlas-risco.json'] = d => colecao(d.areas.flatMap(([tipo, grau, nome, oque, moradias, vistoria, pols]) =>
+    pols.map(p => poligono(p, d.passo, { tipo, grau, nome, oque, moradias, vistoria }))));
   // o calor vem como imagem: cada ponto é (diferença em °C) * 8 + 128, e 0 é fora da cidade
   PREPARAR['atlas-calor.json'] = async d => {
     const img = new Image();
@@ -103,7 +119,6 @@ window.AtlasSP = (() => {
     g.drawImage(img, 0, 0);
     const px = g.getImageData(0, 0, cv.width, cv.height).data, graus = new Float32Array(cv.width * cv.height);
     for (let i = 0; i < graus.length; i++) graus[i] = px[i * 4] ? (px[i * 4] - 128) / 8 : NaN;
-    TEMAS.calor.fonte = `Mediana de ${d.passagens} passagens dos satélites Landsat 8 e 9 (USGS), de outubro a março, por volta das 10h, ${d.de}–${d.ate}.`;
     return { ...d, png: null, graus, larg: cv.width, alt: cv.height };
   };
   function pintarCalor(d) {
@@ -133,7 +148,9 @@ window.AtlasSP = (() => {
     if (dados[arquivo]) return dados[arquivo];
     const r = await fetch('dados/' + arquivo);
     if (!r.ok) throw new Error(arquivo + ' ' + r.status);
-    return (dados[arquivo] = await PREPARAR[arquivo](await r.json()));
+    const d = await r.json();
+    info[arquivo] = { ...d, setores: null, areas: null, parques: null, pracas: null, bacias: null, png: null };
+    return (dados[arquivo] = await PREPARAR[arquivo](d));
   }
 
   // ---------------------------------------------------------- mapa
@@ -175,6 +192,16 @@ window.AtlasSP = (() => {
       map.addSource('atlas-calor', { type: 'image', url: pintarCalor(calor), coordinates: [[o, n], [l, n], [l, s], [o, s]] });
       map.addLayer({ id: 'atlas-calor', type: 'raster', source: 'atlas-calor', paint: { 'raster-opacity': 0.75, 'raster-fade-duration': 0 } }, ruas);
     }
+    const risco = dados['atlas-risco.json'];
+    if (risco && !map.getSource('atlas-risco')) {
+      const tom = escuro() ? 'escuro' : 'claro', porGrau = t => ['match', ['get', 'grau'], ...[2, 3, 4].flatMap(g => [g, RISCO[t][tom][g - 1]]), RISCO[t][tom][0]];
+      const cor = ['match', ['get', 'tipo'], 'a', porGrau('a'), porGrau('t')];
+      map.addSource('atlas-risco', { type: 'geojson', data: risco });
+      // são áreas pequenas: ficam por cima das ruas, e de longe a borda grossa as mantém visíveis
+      map.addLayer({ id: 'atlas-risco', type: 'fill', source: 'atlas-risco', paint: { 'fill-color': cor, 'fill-opacity': 0.7 } }, 'distritos-fill');
+      map.addLayer({ id: 'atlas-risco-borda', type: 'line', source: 'atlas-risco', layout: { 'line-join': 'round' },
+        paint: { 'line-color': cor, 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 2, 11, 3.5, 13, 1.5] } }, 'distritos-fill');
+    }
     const bac = dados['atlas-bacias.json'];
     if (bac && !map.getSource('atlas-bacias')) {
       const cor = ['match', ['get', 'principal'], ...Object.entries(BACIAS).flat(), '#888888'];
@@ -202,7 +229,8 @@ window.AtlasSP = (() => {
     const map = app.mapa();
     if (!map?.getLayer(camada) || map.getLayoutProperty(camada, 'visibility') === 'none') return null;
     const { x, y } = e.point;
-    return map.queryRenderedFeatures([[x - folga, y - folga], [x + folga, y + folga]], { layers: [camada] })[0] || null;
+    const em = f => map.queryRenderedFeatures([[x - f, y - f], [x + f, y + f]], { layers: [camada] })[0] || null;
+    return em(0) || (folga ? em(folga) : null);
   }
   // com um tema ligado, clicar na cidade fala do tema, e não do tempo agora
   function cliqueTema(e, distrito) {
@@ -214,6 +242,15 @@ window.AtlasSP = (() => {
       const p = f.properties;
       app.popup(e.lngLat, `<div class="pop-sub">${esc(p.tipo)}</div><div class="pop-titulo">${esc(p.nome || 'Praça sem nome no cadastro')}</div>
         <dl class="pop-tempo"><dt>Área</dt><dd>${p.area ? area(p.area) : '—'}</dd>${p.ano ? `<dt>Desde</dt><dd>${esc(p.ano)}</dd>` : ''}</dl>`);
+      return true;
+    }
+    if (tema === 'risco') {
+      const f = achar(e, 'atlas-risco', 4);
+      if (!f) return false;
+      const p = f.properties;
+      app.popup(e.lngLat, `<div class="pop-sub">Área de risco</div><div class="pop-titulo">${esc(p.nome)}</div>
+        <dl class="pop-tempo"><dt>Risco de</dt><dd>${esc(p.oque.toLowerCase())}</dd><dt>Grau</dt><dd>${GRAUS_RISCO[p.grau]}</dd>
+          <dt>Moradias</dt><dd>${p.moradias ? num(p.moradias) : '—'}</dd><dt>Vistoria</dt><dd>${mes(p.vistoria)}</dd></dl>`);
       return true;
     }
     if (tema === 'bacias') {
@@ -258,15 +295,25 @@ window.AtlasSP = (() => {
     const legenda = {
       verde: () => chave([[cor.parque, 'Parque ou reserva'], [cor.praca, 'Praça']]),
       populacao: () => escala(DENSIDADE.map((f, k) => [f[i], f[0] + (k === DENSIDADE.length - 1 ? '+' : '')])) + '<p>Habitantes por hectare (um quarteirão tem cerca de 1).</p>',
-      vulneravel: () => chave(VULNERAVEL.map(f => [f[i + 1], f[1]])),
+      vulneravel: () => chave(VULNERAVEL.map(f => [f[i + 1], f[1]])) + '<p>Junta renda e condições das famílias em cada setor censitário.</p>',
       calor: () => escala(CALOR.map(f => [f[i + 1], f[1]])) + '<p>Quantos °C o chão e os telhados ficam acima ou abaixo da média da cidade, que inclui as matas. É a temperatura da superfície, não a do ar.</p>',
-      bacias: () => chave(Object.entries(BACIAS).map(([nome, c]) => [c, nome.replace('/', ' / ')])),
+      bacias: () => chave(Object.entries(BACIAS).map(([nome, c]) => [c, nome.replace('/', ' / ')])) + '<p>Para qual rio ou represa vai a água da chuva.</p>',
+      risco: () => {
+        const tom = escuro() ? 'escuro' : 'claro', linha = (t, nome) => `<span>${nome}</span>${RISCO[t][tom].map(c => `<i style="background:${c}"></i>`).join('')}`;
+        return `<div class="atlas-risco"><span></span><b>R1</b><b>R2</b><b>R3</b><b>R4</b>${linha('t', 'Deslizamento e erosão')}${linha('a', 'Enchente e alagamento')}</div>`
+          + '<p>Do risco baixo (R1) ao muito alto (R4), na avaliação da Prefeitura.</p>';
+      },
+    };
+    // o mesmo rodapé em todos os temas: de quando são os dados, de onde vêm e quando foram baixados
+    const origem = () => {
+      const d = info[t.arquivo];
+      return d ? `<dl class="atlas-origem"><dt>Dados</dt><dd>${t.dados(d)}</dd><dt>Fonte</dt><dd><a href="${t.fonte[1]}" target="_blank" rel="noopener">${t.fonte[0]} ↗</a></dd>
+        ${d.baixado ? `<dt>Baixado</dt><dd>${mes(d.baixado)}</dd>` : ''}</dl>` : '';
     };
     $('atlas-atual').textContent = t ? t.nome : '';
     $('atlas-legenda').innerHTML = falhou ? '<p>Não foi possível carregar esta camada. Tente de novo.</p>'
       : !t ? ''
-      : legenda[tema]()
-        + `<p>${t.fonte}</p>`;
+      : legenda[tema]() + origem();
     document.querySelectorAll('[name="atlas-tema"]').forEach(r => { r.checked = r.value === tema; });
   }
   async function ligar(arquivo) {

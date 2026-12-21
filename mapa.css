@@ -105,6 +105,13 @@ a.atencao-item { text-decoration: none; }
 .atlas-legenda p { margin: 6px 0 0; font-size: 10.5px; line-height: 1.4; color: var(--text-muted); }
 .atlas-escala { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; margin-top: 6px; font-size: 10px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .atlas-escala i { display: block; height: 8px; border-radius: 2px; margin-bottom: 2px; }
+.atlas-origem { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 9px 0 0; padding-top: 8px; border-top: 1px solid color-mix(in srgb, var(--text-muted) 22%, transparent); font-size: 10.5px; line-height: 1.4; }
+.atlas-origem dt { color: var(--text-muted); }
+.atlas-origem dd { margin: 0; color: var(--text-main); }
+.atlas-origem a { color: inherit; text-underline-offset: 2px; }
+.atlas-risco { display: grid; grid-template-columns: 1fr repeat(4, 22px); gap: 4px 3px; align-items: center; margin-top: 6px; font-size: 11.5px; }
+.atlas-risco b { font-size: 10px; font-weight: 500; text-align: center; color: var(--text-muted); }
+.atlas-risco i { height: 12px; border-radius: 3px; }
 .atlas-chave { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; font-size: 11.5px; }
 .atlas-chave span { display: inline-flex; align-items: center; gap: 6px; }
 .atlas-chave i { width: 12px; height: 12px; border-radius: 3px; }
