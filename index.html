@@ -12,6 +12,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
   <script defer src="mapa-chuva.js"></script>
   <script defer src="onibus.js"></script>
+  <script defer src="atlas.js"></script>
   <script defer src="mapa.js"></script>
   <style>
     /* ============================================================
@@ -211,6 +212,7 @@
         </div>
       </div>
 
+      <div class="mapa-direita">
       <div class="mapa-painel mapa-camadas" role="group" aria-label="Camadas do mapa">
         <button class="camada-btn" data-camada="radar">Radar de chuva</button>
         <button class="camada-btn" data-camada="linhas">Metrô e trens</button>
@@ -220,6 +222,16 @@
         <button class="camada-btn" data-camada="avioes">Aviões</button>
         <button class="camada-btn" data-camada="noticias">Notícias</button>
         <button class="camada-btn" data-camada="distritos">Distritos</button>
+      </div>
+      <!-- ATLAS (atlas.js): dados que não são de tempo real, só no navegador do computador -->
+      <div class="mapa-painel mapa-atlas" id="mapa-atlas">
+        <button class="atlas-abrir" id="atlas-abrir" aria-expanded="false" aria-controls="atlas-corpo">Atlas <span id="atlas-atual"></span></button>
+        <div class="atlas-corpo" id="atlas-corpo" hidden>
+          <fieldset><legend>Tema</legend><div id="atlas-temas"></div></fieldset>
+          <div class="atlas-legenda" id="atlas-legenda" aria-live="polite"></div>
+          <fieldset><legend>Pontos de interesse</legend><div id="atlas-pontos"></div></fieldset>
+        </div>
+      </div>
       </div>
 
       <div class="mapa-painel mapa-radar" id="mapa-radar">

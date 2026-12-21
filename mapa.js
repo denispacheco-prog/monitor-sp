@@ -3,8 +3,8 @@
 // Camadas: radar de chuva (RainViewer, desenhado por mapa-chuva.js), linhas de
 // metrô/trem com status (widget do Metrô e API da CPTM, via PROXY do index.html),
 // falta de energia (Enel) e alagamentos (CGE), também via PROXY, aviões e helicópteros
-// (adsb.lol, via PROXY), notícias de SP do reader com lugar, distritos.
-// Ônibus (SPTrans) em onibus.js.
+// (adsb.fi e, de reserva, adsb.lol, via PROXY), notícias de SP do reader com lugar, distritos.
+// Ônibus (SPTrans) em onibus.js; dados que não são ao vivo em atlas.js.
 // Traçados, distritos e lugares: dados/*, gerados por ferramentas/gerar-geo.py.
 // Regiões da Enel e pontos de alagamento: ferramentas/gerar-ocorrencias.py.
 // ============================================================
@@ -21,7 +21,11 @@ window.MapaSP = (() => {
   const ENERGIA_MIN = 20;         // clientes sem luz para a região aparecer no mapa
   const CRONICO_MIN = 4;          // dias com alagamento em dois anos para o ponto ser "recorrente"
   // ADS-B aberto num raio de 40 milhas náuticas (~75 km) do centro
-  const URL_AVIOES = 'https://api.adsb.lol/v2/point/-23.55/-46.63/40';
+  // (o adsb.lol passou a responder vazio ao proxy em dezembro de 2026: ficou de reserva)
+  const FONTES_AVIOES = [
+    { nome: 'adsb.fi',  url: 'https://opendata.adsb.fi/api/v2/lat/-23.55/lon/-46.63/dist/40', rota: 'https://globe.adsb.fi/?icao=' },
+    { nome: 'adsb.lol', url: 'https://api.adsb.lol/v2/point/-23.55/-46.63/40', rota: 'https://globe.adsb.lol/?icao=' },
+  ];
   const AVIOES_MS = 60000;        // entre uma leitura e outra, a posição é estimada
   // Tipos de helicóptero comuns em SP (para quando a categoria A7 não vem no sinal)
   const TIPOS_HELI = /^(R22|R44|R66|AS50|AS55|AS65|AS32|EC20|EC30|EC35|EC45|EC55|EC75|H125|H130|H135|H145|H155|H160|H175|A109|A119|A139|A169|AW09|B06|B206|B407|B412|B429|B505|S76|S92|MI8)$/;
@@ -49,7 +53,7 @@ window.MapaSP = (() => {
   let posRadar = 0, tocando = true, esperaRadar = 0, quadroNaTela = -1; // posRadar tem fração: anda entre os quadros
   let hoverDistrito = null, linhaFocada = null, popup = null, rafAnim = null;
   let avioes = new Map();         // hex -> aeronave (com rastro e hora da posição)
-  let timerAvioes = null;
+  let timerAvioes = null, fonteAvioes = FONTES_AVIOES[0];
   let lugares = null, rxLugares = null;
   let energia = { total: 0, hora: '', regioes: [] };  // regiões da Enel com clientes sem luz
   let alagamentos = [];           // pontos do CGE de hoje
@@ -381,6 +385,7 @@ window.MapaSP = (() => {
       paint: { 'text-color': '#ffffff' } });
 
     OnibusSP.montar();
+    AtlasSP.montar();
 
     // aviões e helicópteros
     const visA = camadas.avioes ? 'visible' : 'none';
@@ -668,7 +673,7 @@ window.MapaSP = (() => {
       $('mapa-coord').textContent = `LAT ${lat.toFixed(4)} · LON ${lng.toFixed(4)}`;
     });
 
-    // um clique: ônibus e seus pontos > avião > alagamento > aviso de linha > notícia > energia > estação > linha > ponto recorrente > distrito
+    // um clique: ônibus e seus pontos > avião > alagamento > aviso de linha > notícia > energia > ponto do atlas > estação > linha > ponto recorrente > tema do atlas > distrito
     map.on('click', e => {
       if (OnibusSP.clique(e)) return;
       const caixa = [[e.point.x - 8, e.point.y - 8], [e.point.x + 8, e.point.y + 8]];
@@ -685,6 +690,7 @@ window.MapaSP = (() => {
       if (noti) return abrirPopupNoticias(noti.properties.lugar);
       const ene = fs.find(f => f.layer.id === 'energia');
       if (ene) return abrirPopupEnergia(energia.regioes.find(r => r.id === ene.properties.id));
+      if (AtlasSP.cliquePonto(e)) return;
       const cron = fs.find(f => f.layer.id === 'alagamentos-cronicos');
       const lin = fs.find(f => f.layer.id === 'linhas-traco');
       const dis = fs.find(f => f.layer.id === 'distritos-fill');
@@ -699,6 +705,8 @@ window.MapaSP = (() => {
         abrirPopupLinha(lin.properties.linha, e.lngLat);
       } else if (cron) {
         abrirPopupCronico(cron.properties, cron.geometry.coordinates);
+      } else if (AtlasSP.cliqueTema(e, distritoDe([e.lngLat.lng, e.lngLat.lat])?.properties.nome)) {
+        return;
       } else if (dis) {
         abrirPopupDistrito(dis.properties.nome, e.lngLat);
       } else {
@@ -977,13 +985,23 @@ window.MapaSP = (() => {
   // ---------------------------------------------------------- aviões e helicópteros
   const mapaVisivel = () => !(celular.matches && document.body.dataset.aba === 'mais');
 
+  async function lerAvioes() {
+    for (const f of FONTES_AVIOES) {
+      try {
+        // o parâmetro t evita a cópia guardada pelo proxy
+        const d = JSON.parse(await viaProxy(`${f.url}?t=${Date.now()}`)), lista = d.ac || d.aircraft;
+        if (Array.isArray(lista)) { fonteAvioes = f; return lista; }
+      } catch (e) { /* tenta a próxima fonte */ }
+    }
+    throw new Error('sem fonte de aviões');
+  }
+
   async function atualizarAvioes() {
     if (!map || !camadas.avioes || document.hidden || !mapaVisivel()) return;
     try {
-      // o parâmetro t evita a cópia guardada pelo proxy
-      const d = JSON.parse(await viaProxy(`${URL_AVIOES}?t=${Date.now()}`));
+      const lista = await lerAvioes();
       const agora = Date.now(), vistos = new Set();
-      for (const a of d.ac || []) {
+      for (const a of lista) {
         if (a.lat == null || a.lon == null || (a.seen_pos ?? 0) > 60) continue;
         vistos.add(a.hex);
         const ant = avioes.get(a.hex);
@@ -1057,7 +1075,7 @@ window.MapaSP = (() => {
         <dt>Rumo</dt><dd>${Math.round(a.rumo)}°</dd>
         ${a.reg ? `<dt>Matrícula</dt><dd>${esc(a.reg)}</dd>` : ''}
       </dl>
-      <div class="pop-atual">ADS-B · adsb.lol · <a href="https://globe.adsb.lol/?icao=${encodeURIComponent(a.hex)}" target="_blank" rel="noopener">rota completa ↗</a></div>`);
+      <div class="pop-atual">ADS-B · ${fonteAvioes.nome} · <a href="${fonteAvioes.rota}${encodeURIComponent(a.hex)}" target="_blank" rel="noopener">rota completa ↗</a></div>`);
   }
 
   // ---------------------------------------------------------- notícias do reader
@@ -1244,6 +1262,7 @@ window.MapaSP = (() => {
       ligada: () => camadas.onibus, visivel: mapaVisivel,
       enquadrarSozinho: () => celular.matches && !vistaDoLink,
       margens: () => celular.matches ? { top: 40, bottom: 30, left: 40, right: 110 } : { top: 70, bottom: 120, left: 330, right: 60 } });
+    AtlasSP.iniciar({ esc, css, mapa: () => map, popup: abrirPopup });
     if (estiloPronto) montarCamadas();
     renderizarPainelLinhas();
     aplicarCamadas();

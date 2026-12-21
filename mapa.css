@@ -79,12 +79,37 @@ a.atencao-item { text-decoration: none; }
 .atencao-barra.n-atencao { background: var(--st-atencao); }
 .atencao-barra.n-grave { background: var(--st-grave); }
 
-/* Camadas */
-.mapa-camadas { top: 12px; right: 52px; display: flex; gap: 4px; padding: 4px; flex-wrap: wrap; justify-content: flex-end; max-width: calc(100% - 386px); }
+/* Camadas ao vivo e, logo abaixo, o botão do Atlas */
+.mapa-direita { position: absolute; z-index: 2; top: 12px; right: 52px; max-width: calc(100% - 386px); max-height: calc(100% - 60px); display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
+.mapa-direita .mapa-painel { position: static; pointer-events: auto; }
+.mapa-camadas { display: flex; gap: 4px; padding: 4px; flex-wrap: wrap; justify-content: flex-end; }
 .camada-btn { font: inherit; font-size: 11px; font-weight: 600; padding: 5px 10px; border-radius: 7px; border: 0; background: transparent; color: var(--text-muted); cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
 .camada-btn::before { content: ''; width: 7px; height: 7px; border-radius: 2px; border: 1.5px solid currentColor; }
 .camada-btn.ativo { color: var(--text-main); background: var(--bg-item-hover); }
 .camada-btn.ativo::before { background: var(--accent); border-color: var(--accent); }
+
+/* Atlas */
+.mapa-atlas { display: flex; flex-direction: column; min-height: 0; }
+.mapa-atlas:has(.atlas-corpo:not([hidden])) { width: 264px; }
+.atlas-abrir { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; padding: 0 12px; border: 0; background: none; color: var(--text-main); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; text-align: left; }
+.atlas-abrir::after { content: ''; width: 6px; height: 6px; margin: -3px 2px 0 auto; border: solid var(--text-muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.atlas-abrir[aria-expanded="true"]::after { transform: rotate(225deg); margin-top: 3px; }
+.atlas-abrir span { font-weight: 500; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.atlas-corpo { padding: 2px 12px 10px; overflow-y: auto; scrollbar-width: thin; }
+.atlas-corpo[hidden] { display: none; }
+.atlas-corpo[aria-busy] { opacity: 0.55; }
+.atlas-corpo fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.atlas-corpo legend { padding: 6px 0 2px; font-size: 10.5px; font-weight: 600; color: var(--text-muted); }
+.atlas-corpo label { display: flex; align-items: center; gap: 8px; min-height: 28px; font-size: 12.5px; cursor: pointer; }
+.atlas-corpo input { margin: 0; accent-color: var(--accent); }
+.atlas-marca { width: 9px; height: 9px; border-radius: 2px; }
+.atlas-marca.t { transform: rotate(45deg) scale(0.9); }
+.atlas-legenda p { margin: 6px 0 0; font-size: 10.5px; line-height: 1.4; color: var(--text-muted); }
+.atlas-escala { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; margin-top: 6px; font-size: 10px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.atlas-escala i { display: block; height: 8px; border-radius: 2px; margin-bottom: 2px; }
+.atlas-chave { display: flex; gap: 14px; margin-top: 6px; font-size: 11.5px; }
+.atlas-chave span { display: inline-flex; align-items: center; gap: 6px; }
+.atlas-chave i { width: 12px; height: 12px; border-radius: 3px; }
 
 /* Linha do tempo do radar */
 .mapa-radar { left: 50%; bottom: 34px; transform: translateX(-50%); display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px 10px; padding: 7px 12px 8px; width: min(480px, calc(100% - 24px)); }
@@ -219,7 +244,8 @@ body.dark-theme .maplibregl-ctrl-group button.maplibregl-ctrl-geolocate-backgrou
   .linha-sit { font-size: 11.5px; }
   .mapa-linhas-nota { font-size: 11px; padding: 6px 12px 8px; }
 
-  .mapa-camadas, .mapa-radar, .mapa-rodape { display: none; }
+  .mapa-direita { display: contents; }
+  .mapa-camadas, .mapa-radar, .mapa-rodape, .mapa-atlas { display: none; }
   body[data-aba="mapa"] .mapa-camadas { display: flex; justify-content: flex-start; gap: 6px; padding: 10px 12px 4px; }
   body[data-aba="mapa"] .mapa-radar:not(.oculto) { display: grid; border: 0; padding: 8px 14px; }
   body[data-aba="mapa"] .mapa-rodape { display: flex; padding: 6px 14px; }
