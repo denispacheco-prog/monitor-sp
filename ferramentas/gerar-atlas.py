@@ -9,6 +9,8 @@ Saída em dados/:
                         totais por distrito (Censo 2022)
   atlas-bacias.json     bacias hidrográficas
   atlas-risco.json      áreas de risco: deslizamento e erosão, enchente e alagamento
+  risco-chuva.json      só as áreas de risco alto e muito alto, em poucos pontos, para o aviso de
+                        chuva forte (é o único deste programa que o celular também baixa)
   atlas-calor.json      calor da superfície, medido pelos satélites Landsat 8 e 9
 
 Fontes: GeoSampa, Prefeitura de São Paulo (WFS aberto), e as cenas do Landsat (USGS), do
@@ -295,6 +297,45 @@ def gerar_risco(pasta):
                                 "passo": PASSO_VERDE, "areas": areas})
 
 
+def dentro(x, y, anel):
+    r = False
+    for (xi, yi), (xj, yj) in zip(anel, anel[-1:] + anel[:-1]):
+        if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi) + xi:
+            r = not r
+    return r
+
+
+def gerar_risco_chuva():
+    """[distrito, tipo, grau, x, y, x, y, ...], em milésimos de grau. O radar tem cerca de 550 m por
+    ponto: basta um vértice do contorno em cada quadrado de 0,004 grau."""
+    with open(os.path.join(SAIDA, "atlas-risco.json"), encoding="utf8") as f:
+        risco = json.load(f)
+    with open(os.path.join(SAIDA, "distritos.geojson"), encoding="utf8") as f:
+        distritos = [(d["properties"]["nome"], [p[0] for p in d["geometry"]["coordinates"]]) for d in json.load(f)["features"]]
+    nomes, areas, fora = [d[0] for d in distritos], [], 0
+    for tipo, grau, _, _, _, _, pols in risco["areas"]:
+        if grau < 3:
+            continue
+        pontos, votos = {}, {}
+        for pol in pols:
+            n, x, y = pol[0], 0, 0
+            for i in range(0, len(n), 2):
+                x, y = x + n[i], y + n[i + 1]
+                lon, lat = x * risco["passo"], y * risco["passo"]
+                pontos.setdefault((int(lon // 0.004), int(lat // 0.004)), (lon, lat))
+        for lon, lat in pontos.values():
+            for i, (_, aneis) in enumerate(distritos):
+                if any(dentro(lon, lat, a) for a in aneis):
+                    votos[i] = votos.get(i, 0) + 1
+        if not votos:  # na divisa do município: vale o distrito mais próximo
+            fora += 1
+            lon, lat = next(iter(pontos.values()))
+            votos = {min(range(len(distritos)), key=lambda i: min((x - lon) ** 2 + (y - lat) ** 2 for a in distritos[i][1] for x, y in a)): 1}
+        areas.append([max(votos, key=votos.get), tipo, grau] + [round(v * 1000) for p in pontos.values() for v in p])
+    print("risco e chuva:", len(areas), "áreas |", fora, "na divisa")
+    salvar("risco-chuva.json", {"distritos": nomes, "areas": areas})
+
+
 # ---------------------------------------------------------------- calor
 # Grade de 0,001 grau (cerca de 100 m, o detalhe real do sensor térmico).
 OESTE, SUL, LESTE, NORTE, LARG, ALT = -46.83, -24.01, -46.36, -23.35, 470, 660
@@ -413,4 +454,5 @@ if __name__ == "__main__":
     gerar_populacao(pasta)
     gerar_bacias(pasta)
     gerar_risco(pasta)
+    gerar_risco_chuva()
     gerar_calor(pasta)

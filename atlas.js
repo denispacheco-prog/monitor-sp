@@ -334,13 +334,19 @@ window.AtlasSP = (() => {
       $('atlas-abrir').setAttribute('aria-expanded', abrir);
     });
     $('atlas-temas').addEventListener('change', e => {
-      tema = e.target.value;
       app.fecharPopup();
-      mostrar();
-      if (tema) ligar(TEMAS[tema].arquivo); else { falhou = false; painel(); }
+      escolher(e.target.value);
     });
     painel();
   }
+  function escolher(qual) {
+    tema = qual;
+    mostrar();
+    app.mudouTema();
+    if (tema) return ligar(TEMAS[tema].arquivo);
+    falhou = false;
+    painel();
+  }
 
-  return { iniciar, montar: () => { montar(); if (app) painel(); }, cliqueTema };
+  return { iniciar, montar: () => { montar(); if (app) painel(); }, cliqueTema, escolher, get tema() { return tema; } };
 })();

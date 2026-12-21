@@ -93,14 +93,16 @@ window.TransitoSP = (() => {
     const por = (l, m, v) => ['match', ['get', 'faixa'], 'lento', l, 'medio', m, v];
     map.addSource('transito', { type: 'geojson', data: dados });
     map.addLayer({ id: 'transito', type: 'line', source: 'transito',
-      filter: ['any', ['get', 'principal'], ['>=', ['zoom'], 12]],
+      // de longe, só o que está lento; o resto entra aos poucos, para não disputar com o metrô
+      filter: ['any', ['>=', ['zoom'], 12], ['all', ['get', 'principal'], ['any', ['==', ['get', 'faixa'], 'lento'], ['>=', ['zoom'], 11]]]],
       layout: { 'line-cap': 'round', 'line-join': 'round', visibility: ctx.ligada() ? 'visible' : 'none', 'line-sort-key': por(3, 2, 1) },
       paint: { 'line-color': por(cor.lento, cor.medio, cor.livre),
         // o que está livre fica discreto; o que está lento aparece
         'line-opacity': por(0.95, 0.85, 0.55),
-        'line-width': ['interpolate', ['linear'], ['zoom'], 10, por(1.8, 1.4, 1), 13, por(3.2, 2.8, 2.2), 16, 5],
+        'line-width': ['interpolate', ['linear'], ['zoom'], 10, por(1.5, 1.2, 1), 13, por(3.2, 2.8, 2.2), 16, 5],
         // cada sentido fica do seu lado da via (e aparece ao lado do metrô, na Paulista)
         'line-offset': ['interpolate', ['linear'], ['zoom'], 10, 1.4, 13, 3.8, 16, 7] } }, 'linhas-brilho');
+    ctx.montou();
   }
 
   // ---------------------------------------------------------- busca

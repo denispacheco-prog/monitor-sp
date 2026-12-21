@@ -14,6 +14,7 @@
   <script defer src="onibus.js"></script>
   <script defer src="transito.js"></script>
   <script defer src="atlas.js"></script>
+  <script defer src="vivo.js"></script>
   <script defer src="mapa.js"></script>
   <style>
     /* ============================================================
@@ -209,7 +210,7 @@
         </div>
         <div class="mapa-aba-corpo" id="aba-atencao" hidden>
           <div class="mapa-linhas-lista" id="mapa-atencao-lista"><div class="estado">Carregando...</div></div>
-          <div class="mapa-linhas-nota">Linhas com problema, ocorrências noticiadas nas últimas 24 h (incêndio, desabamento, interdição…) e distritos com 200 ou mais clientes sem luz (Enel), alagamento ativo (CGE) ou chuva de moderada para cima (radar).</div>
+          <div class="mapa-linhas-nota">Chuva forte sobre áreas de risco, linhas com problema, ocorrências noticiadas nas últimas 24 h (incêndio, desabamento, interdição…) e distritos com 200 ou mais clientes sem luz (Enel), alagamento ativo (CGE) ou chuva de moderada para cima (radar).</div>
         </div>
       </div>
 
@@ -225,8 +226,15 @@
         <button class="camada-btn" data-camada="noticias">Notícias</button>
         <button class="camada-btn" data-camada="distritos">Distritos</button>
       </div>
+      <!-- TEMPO REAL (vivo.js): as mesmas camadas dos botões acima, que ficam só no celular -->
+      <div class="mapa-painel mapa-menu" id="mapa-vivo">
+        <button class="atlas-abrir" id="vivo-abrir" aria-expanded="false" aria-controls="vivo-corpo">Tempo real <span id="vivo-atual"></span></button>
+        <div class="atlas-corpo" id="vivo-corpo" hidden>
+          <fieldset><legend>Camadas</legend><div id="vivo-camadas"></div></fieldset>
+        </div>
+      </div>
       <!-- ATLAS (atlas.js): dados que não são de tempo real, só no navegador do computador -->
-      <div class="mapa-painel mapa-atlas" id="mapa-atlas">
+      <div class="mapa-painel mapa-menu" id="mapa-atlas">
         <button class="atlas-abrir" id="atlas-abrir" aria-expanded="false" aria-controls="atlas-corpo">Atlas <span id="atlas-atual"></span></button>
         <div class="atlas-corpo" id="atlas-corpo" hidden>
           <fieldset><legend>Tema</legend><div id="atlas-temas"></div></fieldset>
@@ -247,8 +255,8 @@
 
       <div class="mapa-painel mapa-rodape">
         <span class="mapa-fontes" id="mapa-fontes"></span>
-        <span class="mapa-coord" id="mapa-coord">LAT -23.5505 · LON -46.6333</span>
       </div>
+      <div class="mapa-painel mapa-falhas" id="vivo-falhas" role="status" hidden></div>
     </section>
 
     <section class="extras" id="extras">

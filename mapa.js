@@ -4,7 +4,7 @@
 // metrô/trem com status (widget do Metrô e API da CPTM, via PROXY do index.html),
 // falta de energia (Enel) e alagamentos (CGE), também via PROXY, aviões e helicópteros
 // (adsb.fi e, de reserva, adsb.lol, via PROXY), notícias de SP do reader com lugar, distritos.
-// Ônibus (SPTrans) em onibus.js; dados que não são ao vivo em atlas.js.
+// Ônibus (SPTrans) em onibus.js; menu das camadas em vivo.js; dados que não são ao vivo em atlas.js.
 // Traçados, distritos e lugares: dados/*, gerados por ferramentas/gerar-geo.py.
 // Regiões da Enel e pontos de alagamento: ferramentas/gerar-ocorrencias.py.
 // ============================================================
@@ -19,6 +19,7 @@ window.MapaSP = (() => {
   const URL_ENEL = 'https://www.enel.com.br/pt-saopaulo/Informativos/mapa-falta-de-luz.html';
   const URL_CGE = 'https://www.cgesp.org/v3/alagamentos.jsp';
   const ENERGIA_MIN = 20;         // clientes sem luz para a região aparecer no mapa
+  const ENERGIA_ICONE = 200;      // a partir daqui, o ícone do raio; abaixo, um pontinho
   const CRONICO_MIN = 4;          // dias com alagamento em dois anos para o ponto ser "recorrente"
   // ADS-B aberto num raio de 40 milhas náuticas (~75 km) do centro
   // (o adsb.lol passou a responder vazio ao proxy em dezembro de 2026: ficou de reserva)
@@ -31,6 +32,7 @@ window.MapaSP = (() => {
   const TIPOS_HELI = /^(R22|R44|R66|AS50|AS55|AS65|AS32|EC20|EC30|EC35|EC45|EC55|EC75|H125|H130|H135|H145|H155|H160|H175|A109|A119|A139|A169|AW09|B06|B206|B407|B412|B429|B505|S76|S92|MI8)$/;
   const URL_READER = 'https://denispacheco-prog.github.io/reader/reader.json';
   const NOTICIAS_HORAS = 72;
+  const CHUVA_FORTE = 40;         // dBZ da faixa "forte" do radar: abaixo disso não há aviso de risco
   const OCORRENCIAS_HORAS = 24;   // incêndio, desabamento etc. na aba Atenção
   const NOTICIAS_OCULTA_MS = 900000; // com a camada desligada, o reader (600 KB) só serve às ocorrências
   // no celular o painel é outro (mapa.css): abas embaixo e só as camadas de mobilidade ligadas de início
@@ -58,6 +60,7 @@ window.MapaSP = (() => {
   let energia = { total: 0, hora: '', regioes: [] };  // regiões da Enel com clientes sem luz
   let alagamentos = [];           // pontos do CGE de hoje
   let regioesEnel = {}, pontosCGE = { ate: '', pontos: {}, cronicos: [] };
+  let riscoAlto = [];             // áreas de risco alto e muito alto: { distrito, tipo, grau, pontos }
   let abaAtiva = 'linhas';
   let noticiasPorLugar = new Map(), noticiasPorLinha = new Map(), ocorrencias = [], lidoReader = 0;
   let camadas = { radar: true, linhas: true, energia: true, alagamentos: true, onibus: true, transito: true, avioes: true, noticias: true, distritos: true };
@@ -151,7 +154,7 @@ window.MapaSP = (() => {
   function renderizarPainelLinhas() {
     if (!geo) return;
     const cont = { normal: 0, alerta: 0, grave: 0, neutro: 0 };
-    const html = geo.linhas.features.map(f => {
+    const itens = geo.linhas.features.map(f => {
       const { linha, nome, cor } = f.properties;
       const s = statusDe(linha);
       if (s.nivel === 'normal') cont.normal++;
@@ -159,13 +162,21 @@ window.MapaSP = (() => {
       else if (s.nivel === 'grave') cont.grave++;
       else cont.neutro++;
       const alerta = s.nivel === 'atencao' || s.nivel === 'grave';
-      return `<button class="linha-item${alerta ? ' alerta' : ''}${linhaFocada === linha ? ' focada' : ''}" data-linha="${linha}" title="${esc(s.descricao || s.texto)}">
+      const html = `<button class="linha-item${alerta ? ' alerta' : ''}${linhaFocada === linha ? ' focada' : ''}" data-linha="${linha}" title="${esc(s.descricao || s.texto)}">
         ${chip(linha, cor)}
         <span class="linha-txt"><span class="linha-nome">${esc(nome)}</span><span class="linha-sit">${esc(s.texto)}${s.descricao ? ' · ' + esc(s.descricao) : ''}</span></span>
         <span class="linha-dir">${(noticiasPorLinha.get(linha) || []).length ? `<span class="linha-news" title="${noticiasPorLinha.get(linha).length} notícia(s) recente(s) — clique para ver">${noticiasPorLinha.get(linha).length}</span>` : ''}<span class="st-icone st-${s.nivel}" aria-label="${ST[s.nivel].rotulo}">${ST[s.nivel].icone}</span></span>
       </button>`;
-    }).join('');
-    $('mapa-linhas-lista').innerHTML = html;
+      return { nivel: s.nivel, html };
+    });
+    // no computador, as linhas com problema vêm primeiro e as outras ficam compactas, em duas colunas
+    const juntar = nivel => itens.filter(i => i.nivel === nivel).map(i => i.html).join('');
+    const grupo = (rotulo, nivel) => {
+      const html = juntar(nivel);
+      return html && `<div class="atencao-grupo">${rotulo}</div><div class="linhas-compactas">${html}</div>`;
+    };
+    $('mapa-linhas-lista').innerHTML = celular.matches ? itens.map(i => i.html).join('')
+      : juntar('grave') + juntar('atencao') + grupo('Operação normal', 'normal') + grupo('Operação encerrada', 'encerrada') + grupo('Sem dados ao vivo', 'sem');
     const partes = [];
     if (cont.grave) partes.push(`<span class="r-grave">✕ ${cont.grave}</span>`);
     if (cont.alerta) partes.push(`<span class="r-alerta">▲ ${cont.alerta}</span>`);
@@ -273,6 +284,7 @@ window.MapaSP = (() => {
 
   function montarCamadas() {
     if (!geo) return;
+    opacidades = {};
     const rotulos = primeiraCamadaDeRotulo();
     const muted = css('--text-muted'), texto = css('--text-main'), fundo = css('--bg-card'), accent = css('--accent');
 
@@ -341,16 +353,17 @@ window.MapaSP = (() => {
     adicionarIcones();
 
     // energia: o disco cresce com o número de clientes sem luz (área proporcional)
-    const visE = camadas.energia ? 'visible' : 'none', ambar = '#ffc233', apagado = '#1f2530';
+    const visE = camadas.energia ? 'visible' : 'none', ambar = '#ffc233', apagado = '#1f2530', pouca = ['<', ['get', 'n'], ENERGIA_ICONE];
     map.addSource('energia', { type: 'geojson', data: geojsonEnergia() });
     map.addLayer({ id: 'energia', type: 'circle', source: 'energia', layout: { visibility: visE, 'circle-sort-key': ['-', ['get', 'n']] },
-      paint: { 'circle-radius': ['interpolate', ['linear'], ['sqrt', ['get', 'n']], 4, 5, 22, 8, 70, 15, 220, 30],
-        'circle-color': apagado, 'circle-opacity': 0.9, 'circle-translate': [0, -16],
-        'circle-stroke-color': ambar, 'circle-stroke-width': ['case', ['get', 'longa'], 2.5, 1.2], 'circle-stroke-opacity': ['case', ['>=', ['get', 'n'], 200], 1, 0.55] } });
-    map.addLayer({ id: 'energia-icone', type: 'symbol', source: 'energia', layout: {
-        visibility: visE, 'icon-image': 'icone-raio', 'icon-size': ['interpolate', ['linear'], ['sqrt', ['get', 'n']], 4, 0.24, 22, 0.38, 70, 0.75, 220, 1.5],
+      // abaixo de ENERGIA_ICONE é só um pontinho; acima, o disco com o raio
+      paint: { 'circle-radius': ['case', pouca, 3, ['interpolate', ['linear'], ['sqrt', ['get', 'n']], 14, 8, 70, 15, 220, 30]],
+        'circle-color': ['case', pouca, '#e0a100', apagado], 'circle-opacity': 0.9, 'circle-translate': [0, -16],
+        'circle-stroke-color': ['case', pouca, fundo, ambar], 'circle-stroke-width': ['case', pouca, 1, ['get', 'longa'], 2.5, 1.2], 'circle-stroke-opacity': 1 } });
+    map.addLayer({ id: 'energia-icone', type: 'symbol', source: 'energia', filter: ['!', pouca], layout: {
+        visibility: visE, 'icon-image': 'icone-raio', 'icon-size': ['interpolate', ['linear'], ['sqrt', ['get', 'n']], 14, 0.38, 70, 0.75, 220, 1.5],
         'icon-allow-overlap': true, 'icon-ignore-placement': true },
-      paint: { 'icon-color': ambar, 'icon-translate': [0, -16], 'icon-opacity': ['case', ['>=', ['get', 'n'], 200], 1, 0.7] } });
+      paint: { 'icon-color': ambar, 'icon-translate': [0, -16] } });
     map.addLayer({ id: 'energia-rotulo', type: 'symbol', source: 'energia', filter: ['>=', ['get', 'n'], 1000], layout: {
         visibility: visE, 'text-field': ['concat', ['get', 'curto'], ' sem luz'], 'text-font': ['Noto Sans Regular'], 'text-size': 10.5,
         'text-anchor': 'left', 'text-offset': ['interpolate', ['linear'], ['get', 'n'], 1000, ['literal', [1.2, -1.5]], 5000, ['literal', [1.8, -1.5]], 48000, ['literal', [3.2, -1.5]]], 'text-optional': true },
@@ -372,17 +385,19 @@ window.MapaSP = (() => {
       paint: { 'icon-color': escuro() ? '#151b23' : '#ffffff' } });
 
     // notícias com lugar
-    const visN = camadas.noticias ? 'visible' : 'none';
+    const visN = camadas.noticias ? 'visible' : 'none', corNoticia = css('--noticia');
     map.addSource('noticias', { type: 'geojson', data: geojsonNoticias() });
     map.addLayer({ id: 'noticias-pulso', type: 'circle', source: 'noticias', filter: ['<', ['get', 'idadeMin'], 180], layout: { visibility: visN },
-      paint: { 'circle-radius': ['get', 'raio'], 'circle-color': 'transparent', 'circle-stroke-color': accent, 'circle-stroke-width': 1.5, 'circle-stroke-opacity': 0 } });
-    map.addLayer({ id: 'noticias', type: 'circle', source: 'noticias', layout: { visibility: visN },
-      paint: { 'circle-radius': ['get', 'raio'], 'circle-color': accent, 'circle-stroke-color': fundo, 'circle-stroke-width': 2,
-        'circle-opacity': ['interpolate', ['linear'], ['get', 'idadeMin'], 0, 1, NOTICIAS_HORAS * 60, 0.45] } });
+      paint: { 'circle-radius': 9, 'circle-color': 'transparent', 'circle-stroke-color': corNoticia, 'circle-stroke-width': 1.5, 'circle-stroke-opacity': 0 } });
+    // um quadradinho neutro: a forma separa a notícia dos círculos do mapa, e a cor, da chuva
+    map.addLayer({ id: 'noticias', type: 'symbol', source: 'noticias', layout: { visibility: visN,
+        'icon-image': ['case', ['>', ['get', 'n'], 1], 'icone-noticias', 'icone-noticia'], 'icon-size': ['/', ['get', 'raio'], 12],
+        'icon-allow-overlap': true, 'icon-ignore-placement': true },
+      paint: { 'icon-color': corNoticia, 'icon-opacity': ['interpolate', ['linear'], ['get', 'idadeMin'], 0, 1, NOTICIAS_HORAS * 60, 0.45] } });
     map.addLayer({ id: 'noticias-num', type: 'symbol', source: 'noticias', filter: ['>', ['get', 'n'], 1], layout: {
         visibility: visN, 'text-field': ['to-string', ['get', 'n']], 'text-font': ['Noto Sans Regular'], 'text-size': 10,
         'text-allow-overlap': true, 'text-ignore-placement': true },
-      paint: { 'text-color': '#ffffff' } });
+      paint: { 'text-color': fundo } });
 
     OnibusSP.montar();
     TransitoSP.montar();
@@ -418,6 +433,20 @@ window.MapaSP = (() => {
     if (linhaFocada) map.setFeatureState({ source: 'linhas', id: linhaFocada }, { foco: true });
   }
 
+  // Com um tema do Atlas ligado, o tempo real fica mais leve para o tema aparecer. Chuva,
+  // alagamentos e avisos de linha continuam fortes.
+  const ACALMAVEIS = [['linhas-brilho', 'line-opacity'], ['linhas-traco', 'line-opacity'], ['linhas-fluxo', 'line-opacity'], ['transito', 'line-opacity'],
+    ['energia', 'circle-opacity'], ['energia', 'circle-stroke-opacity'], ['energia-icone', 'icon-opacity'], ['noticias', 'icon-opacity'], ['avioes', 'icon-opacity']];
+  let opacidades = {};            // valores originais, para multiplicar sempre a partir deles
+  function acalmar() {
+    if (!map) return;
+    ACALMAVEIS.forEach(([id, prop]) => {
+      if (!map.getLayer(id)) return;
+      const v = (opacidades[id + prop] ??= map.getPaintProperty(id, prop) ?? 1);
+      map.setPaintProperty(id, prop, AtlasSP.tema ? ['*', 0.6, v] : v);
+    });
+  }
+
   // Ícones desenhados no canvas como SDF: a cor vem do estilo (tema claro/escuro)
   function adicionarIcones() {
     const desenhar = (nome, fn) => {
@@ -439,6 +468,13 @@ window.MapaSP = (() => {
     });
     desenhar('icone-raio', g => {
       g.beginPath(); [[38,4],[14,36],[29,36],[25,60],[50,26],[34,26]].forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fill();
+    });
+    desenhar('icone-noticias', g => { g.beginPath(); g.roundRect(8, 8, 48, 48, 12); g.fill(); });
+    desenhar('icone-noticia', g => {
+      g.beginPath(); g.roundRect(8, 8, 48, 48, 12); g.fill();
+      g.globalCompositeOperation = 'destination-out';
+      g.fillRect(18, 19, 28, 5); g.fillRect(18, 30, 28, 5); g.fillRect(18, 41, 17, 5);
+      g.globalCompositeOperation = 'source-over';
     });
     desenhar('icone-onibus', g => {
       g.beginPath(); g.roundRect(12, 8, 40, 42, 7); g.fill();
@@ -474,6 +510,9 @@ window.MapaSP = (() => {
     const apagadas = todas.filter(n => ['encerrada', 'sem'].includes(nivel(n)));
     map.setPaintProperty('linhas-traco', 'line-opacity', ['case', ['in', ['get', 'linha'], ['literal', apagadas]], 0.55, 1]);
     map.setPaintProperty('linhas-brilho', 'line-opacity', ['case', ['in', ['get', 'linha'], ['literal', apagadas]], 0.08, escuro() ? 0.45 : 0.22]);
+    delete opacidades['linhas-tracoline-opacity'];
+    delete opacidades['linhas-brilholine-opacity'];
+    acalmar();
     map.getSource('linhas-avisos')?.setData({ type: 'FeatureCollection', features: alertas.map(([n, s]) => ({
       type: 'Feature', geometry: { type: 'Point', coordinates: meioDaLinha(n) },
       properties: { linha: n, cor: css(s.nivel === 'grave' ? '--st-grave' : '--st-atencao') } })) });
@@ -510,7 +549,8 @@ window.MapaSP = (() => {
       map.setPaintProperty('linhas-alerta', 'line-opacity', 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(t / 380)));
     if (camadas.noticias && map.getLayer('noticias-pulso')) {
       const f = (t % 2400) / 2400;
-      map.setPaintProperty('noticias-pulso', 'circle-radius', ['+', ['get', 'raio'], 4 + f * 16]);
+      // raio fixo, sem ['get', ...]: com um valor por notícia, o MapLibre refaz todas elas a cada passo, e o clique falha
+      map.setPaintProperty('noticias-pulso', 'circle-radius', 9 + f * 16);
       map.setPaintProperty('noticias-pulso', 'circle-stroke-opacity', 0.7 * (1 - f));
     }
     if (camadas.alagamentos && alagamentos.some(a => a.ativo) && map.getLayer('alagamentos-pulso')) {
@@ -671,10 +711,6 @@ window.MapaSP = (() => {
       map.on('mouseenter', l, () => { map.getCanvas().style.cursor = 'pointer'; });
       map.on('mouseleave', l, () => { map.getCanvas().style.cursor = ''; });
     });
-    map.on('mousemove', e => {
-      const { lat, lng } = e.lngLat;
-      $('mapa-coord').textContent = `LAT ${lat.toFixed(4)} · LON ${lng.toFixed(4)}`;
-    });
 
     // um clique: ônibus e seus pontos > avião > alagamento > aviso de linha > notícia > energia > estação > linha > trânsito > ponto recorrente > tema do atlas > distrito
     map.on('click', e => {
@@ -756,6 +792,8 @@ window.MapaSP = (() => {
       if (!b) return;
       const f = geo.distritos.features.find(x => x.properties.nome === b.dataset.distrito);
       const centro = JSON.parse(f.properties.centro);
+      // no computador, o aviso de chuva mostra também as áreas de risco do Atlas
+      if (b.dataset.risco && !celular.matches && AtlasSP.tema !== 'risco') AtlasSP.escolher('risco');
       map.flyTo({ center: centro, zoom: Math.max(map.getZoom(), 12.6), duration: 1200 });
       abrirPopupDistrito(b.dataset.distrito, centro);
     });
@@ -770,12 +808,11 @@ window.MapaSP = (() => {
       $('mapa-linhas').classList.toggle('recolhido'); // a aba aberta, clicada de novo, recolhe o painel
       mostrarAba();
     }));
-    celular.addEventListener('change', mostrarAba);
+    celular.addEventListener('change', () => { mostrarAba(); renderizarPainelLinhas(); renderizarFontes(); });
     mostrarAba();
-    document.querySelectorAll('.camada-btn').forEach(b => b.addEventListener('click', () => {
-      camadas[b.dataset.camada] = !camadas[b.dataset.camada];
-      aplicarCamadas(b.dataset.camada);
-    }));
+    const trocar = k => { camadas[k] = !camadas[k]; aplicarCamadas(k); };
+    document.querySelectorAll('.camada-btn').forEach(b => b.addEventListener('click', () => trocar(b.dataset.camada)));
+    VivoSP.iniciar({ hhmm, trocar });
     $('radar-play').addEventListener('click', () => tocarRadar(!tocando));
     $('radar-slider').addEventListener('input', e => { tocarRadar(false); mostrarQuadro(+e.target.value); });
   }
@@ -792,6 +829,13 @@ window.MapaSP = (() => {
       + (camadas.transito && !celular.matches ? item('TRÂNSITO', TransitoSP.fonte) : '')
       + (camadas.avioes ? item('AVIÕES' + nAvioes, fontes.avioes) : '')
       + (camadas.noticias ? item(`NOTÍCIAS ${nNot}`, fontes.noticias) : '');
+    if (!celular.matches) VivoSP.atualizar(camadas, {
+      radar: [['radar', fontes.radar]], linhas: [['Metrô', fontes.metro], ['CPTM', fontes.cptm]],
+      onibus: OnibusSP.temPontos ? [['ônibus', OnibusSP.fonte]] : [['ônibus', null, 'sem pontos salvos']],
+      transito: [['trânsito', TransitoSP.fonte]], energia: [['Enel', fontes.energia]],
+      alagamentos: [['CGE', fontes.alagamentos, fontes.alagamentos ? alagamentos.filter(a => a.ativo).length : null]],
+      avioes: [['aviões', fontes.avioes, avioes.size || null]], noticias: [['notícias', fontes.noticias, nNot || null]],
+    });
   }
 
   // ---------------------------------------------------------- falta de energia (Enel)
@@ -949,21 +993,50 @@ window.MapaSP = (() => {
     return itens.sort((a, b) => b.pts - a.pts || b.peso - a.peso);
   }
 
+  // Chuva forte no radar em cima de áreas de risco alto (R3) ou muito alto (R4), por distrito.
+  // Vale mesmo com a camada do radar desligada.
+  function chuvaEmRisco() {
+    const qs = chuvaSP.quadros;
+    if (!qs.length || (!chuvaSP.teste && Date.now() - qs[qs.length - 1].tempo > 2400000)) return []; // radar velho não avisa
+    const por = new Map();
+    riscoAlto.forEach(a => {
+      const dbz = Math.max(...a.pontos.map(p => chuvaSP.dbzNoPonto(...p)));
+      if (dbz < CHUVA_FORTE) return;
+      const d = por.get(a.distrito) || { nome: a.distrito, dbz: 0, n: 0, maximas: 0, tipos: new Set() };
+      d.dbz = Math.max(d.dbz, dbz); d.n++; d.maximas += a.grau === 4; d.tipos.add(a.tipo);
+      por.set(a.distrito, d);
+    });
+    return [...por.values()].sort((a, b) => b.dbz - a.dbz || b.maximas - a.maximas || b.n - a.n);
+  }
+  function htmlChuvaEmRisco(lista) {
+    if (!lista.length) return '';
+    const itens = lista.slice(0, 5).map(d => {
+      const tipos = [d.tipos.has('t') && 'deslizamento', d.tipos.has('a') && 'enchente'].filter(Boolean).join(' e ');
+      return `<button class="linha-item atencao-item" data-distrito="${esc(d.nome)}" data-risco="1" title="Ver em ${esc(d.nome)}">
+        <span class="atencao-barra n-grave"></span><span class="linha-txt"><span class="linha-nome">${esc(d.nome)}</span>
+        <span class="linha-sit">Chuva ${chuvaSP.faixaDe(d.dbz)[1]} · ${d.n} área${d.n > 1 ? 's' : ''}${d.maximas ? `, ${d.maximas} de risco muito alto` : ''} · ${tipos}</span></span></button>`;
+    });
+    const resto = lista.length - itens.length;
+    return `<div class="aviso-risco"><div class="aviso-titulo">Chuva forte sobre áreas de risco alto</div>${itens.join('')}
+      ${resto > 0 ? `<p>e mais ${resto} distrito${resto > 1 ? 's' : ''}</p>` : ''}
+      <p>O Monitor cruza o radar dos últimos 20 min com o cadastro da Prefeitura. Não é um alerta da Defesa Civil. Em emergência, <a href="tel:199">ligue 199</a>.</p></div>`;
+  }
+
   function renderizarAtencao() {
     if (!geo) return;
-    const itens = calcularAtencao();
+    const itens = calcularAtencao(), risco = chuvaEmRisco();
     const linhas = geo.linhas.features.map(f => f.properties).filter(l => ['atencao', 'grave'].includes(statusDe(l.linha).nivel));
-    const total = itens.length + linhas.length + ocorrencias.length, selo = $('mapa-atencao-selo');
+    const total = itens.length + linhas.length + ocorrencias.length + risco.length, selo = $('mapa-atencao-selo');
     // o selo conta só o que é grave; o resto fica na lista, sem chamar atenção na aba
     const graves = itens.filter(i => i.pts >= 4).length + linhas.filter(l => statusDe(l.linha).nivel === 'grave').length
-      + ocorrencias.filter(o => o.nivel === 'grave').length;
+      + ocorrencias.filter(o => o.nivel === 'grave').length + (risco.length ? 1 : 0);
     selo.hidden = !graves;
     selo.textContent = graves;
     selo.className = 'aba-selo grave';
     selo.title = graves === 1 ? '1 situação grave' : `${graves} situações graves`;
     const ativos = alagamentos.filter(a => a.ativo).length;
     const num = (v, rotulo) => `<div><strong>${v}</strong><span>${rotulo}</span></div>`;
-    const html = [`<div class="atencao-numeros">${num(camadas.energia && fontes.energia ? milhar(energia.total) : '—', 'clientes sem luz')}${num(camadas.alagamentos && fontes.alagamentos ? ativos : '—', ativos === 1 ? 'alagamento ativo' : 'alagamentos ativos')}</div>`];
+    const html = [htmlChuvaEmRisco(risco), `<div class="atencao-numeros">${num(camadas.energia && fontes.energia ? milhar(energia.total) : '—', 'clientes sem luz')}${num(camadas.alagamentos && fontes.alagamentos ? ativos : '—', ativos === 1 ? 'alagamento ativo' : 'alagamentos ativos')}</div>`];
     linhas.forEach(l => {
       const s = statusDe(l.linha);
       html.push(`<button class="linha-item alerta" data-linha="${l.linha}" title="${esc(s.descricao || s.texto)}">${chip(l.linha, l.cor)}
@@ -1269,9 +1342,15 @@ window.MapaSP = (() => {
       ligada: () => camadas.onibus, visivel: mapaVisivel,
       enquadrarSozinho: () => celular.matches && !vistaDoLink,
       margens: () => celular.matches ? { top: 40, bottom: 30, left: 40, right: 110 } : { top: 70, bottom: 120, left: 330, right: 60 } });
-    TransitoSP.iniciar({ esc, hhmm, mapa: () => map, popup: abrirPopup, fontes: renderizarFontes, consultar: OnibusSP.consultar,
+    TransitoSP.iniciar({ esc, hhmm, mapa: () => map, popup: abrirPopup, fontes: renderizarFontes, consultar: OnibusSP.consultar, montou: acalmar,
       ligada: () => camadas.transito && !celular.matches, visivel: mapaVisivel });
-    AtlasSP.iniciar({ esc, css, mapa: () => map, popup: abrirPopup, fecharPopup: () => popup?.remove() });
+    AtlasSP.iniciar({ esc, css, mapa: () => map, popup: abrirPopup, fecharPopup: () => popup?.remove(), mudouTema: acalmar });
+    // áreas de risco alto, em versão leve, para o aviso de chuva (gerar-atlas.py); também no celular
+    fetch('dados/risco-chuva.json').then(r => r.json()).then(d => {
+      riscoAlto = d.areas.map(([i, tipo, grau, ...n]) => ({ distrito: d.distritos[i], tipo, grau,
+        pontos: n.flatMap((v, k) => k % 2 ? [] : [[v / 1000, n[k + 1] / 1000]]) }));
+      renderizarAtencao();
+    }).catch(() => {});
     if (estiloPronto) montarCamadas();
     renderizarPainelLinhas();
     aplicarCamadas();

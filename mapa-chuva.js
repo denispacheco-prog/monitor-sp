@@ -134,6 +134,13 @@ window.ChuvaSP = (() => {
     const v = celulas.map(i => q.dbz[i]).sort((a, b) => b - a);
     return v[Math.min(1, v.length - 1)] * DBZ_MAX / 255;
   }
+  // maior dBZ num ponto nos últimos 20 min (3 quadros), para um aviso não piscar entre leituras;
+  // um pixel forte sem nenhum vizinho parecido é ruído
+  function dbzNoPonto(lon, lat) {
+    const [x, y] = pxDe(lon, lat).map(Math.floor), i = y * L + x;
+    if (x < 1 || y < 1 || x >= L - 1 || y >= A - 1) return 0;
+    return Math.max(0, ...quadros.slice(-3).map(({ dbz: d }) => Math.min(d[i], Math.max(d[i - 1], d[i + 1], d[i - L], d[i + L])))) * DBZ_MAX / 255;
+  }
   const ROSA = ['norte', 'nordeste', 'leste', 'sudeste', 'sul', 'sudoeste', 'oeste', 'noroeste'];
   // chuva de verdade (>= 25 dBZ, com vizinhos) mais próxima de um ponto, até maxKm
   function maisProxima(lon, lat, maxKm = 100) {
@@ -279,5 +286,5 @@ window.ChuvaSP = (() => {
     };
   }
 
-  return { carregar, camada, celulasDe, dbzEm, maisProxima, faixaDe, FAIXAS, CHOVE, teste, get quadros() { return quadros; } };
+  return { carregar, camada, celulasDe, dbzEm, dbzNoPonto, maisProxima, faixaDe, FAIXAS, CHOVE, teste, get quadros() { return quadros; } };
 })();
