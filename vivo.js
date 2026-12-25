@@ -20,13 +20,14 @@ window.VivoSP = (() => {
   };
   const NOMES = {
     radar: 'Radar de chuva', linhas: 'Metrô e trens', onibus: 'Ônibus', transito: 'Trânsito', energia: 'Falta de luz',
-    alagamentos: 'Alagamentos', avioes: 'Aviões', noticias: 'Notícias', distritos: 'Distritos',
+    alagamentos: 'Alagamentos', avioes: 'Aviões', noticias: 'Notícias', distritos: 'Zonas e distritos',
   };
   // o que as cores e os tamanhos querem dizer; radar e metrô já se explicam na tela
   const LEGENDAS = {
     transito: '<div class="atlas-escala"><span><i class="f-lento"></i>até 14</span><span><i class="f-medio"></i>15 a 19</span><span><i class="f-livre"></i>20 ou mais</span></div><p>km/h dos ônibus, com as paradas. De longe, só o que está lento.</p>',
     energia: '<p><i class="v-pontinho"></i>até 199 clientes; raio, 200 ou mais</p>',
     alagamentos: '<p>De perto, mostra os pontos que costumam alagar.</p>',
+    distritos: '<p>De longe, as zonas; de perto, os distritos.</p>',
   };
 
   const $ = id => document.getElementById(id);

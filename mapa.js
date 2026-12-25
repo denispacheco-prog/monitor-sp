@@ -5,7 +5,7 @@
 // falta de energia (Enel) e alagamentos (CGE), também via PROXY, aviões e helicópteros
 // (adsb.fi e, de reserva, adsb.lol, via PROXY), notícias de SP do reader com lugar, distritos.
 // Ônibus (SPTrans) em onibus.js; menu das camadas em vivo.js; dados que não são ao vivo em atlas.js.
-// Traçados, distritos e lugares: dados/*, gerados por ferramentas/gerar-geo.py.
+// Traçados, distritos e lugares: dados/*, gerados por ferramentas/gerar-geo.py (zonas: gerar-zonas.py).
 // Regiões da Enel e pontos de alagamento: ferramentas/gerar-ocorrencias.py.
 // ============================================================
 window.MapaSP = (() => {
@@ -33,6 +33,7 @@ window.MapaSP = (() => {
   const URL_READER = 'https://denispacheco-prog.github.io/reader/reader.json';
   const NOTICIAS_HORAS = 72;
   const CHUVA_FORTE = 40;         // dBZ da faixa "forte" do radar: abaixo disso não há aviso de risco
+  const TROCA_ZONAS = 11.3;       // zoom em que os nomes das zonas dão lugar aos dos distritos
   const OCORRENCIAS_HORAS = 24;   // incêndio, desabamento etc. na aba Atenção
   const NOTICIAS_OCULTA_MS = 900000; // com a camada desligada, o reader (600 KB) só serve às ocorrências
   // no celular o painel é outro (mapa.css): abas embaixo e só as camadas de mobilidade ligadas de início
@@ -49,7 +50,7 @@ window.MapaSP = (() => {
   };
 
   let map = null;
-  let geo = null;                 // { linhas, estacoes, distritos, rotulos }
+  let geo = null;                 // { linhas, estacoes, distritos, rotulos, zonas }
   let status = {};                // linha -> { nivel, texto, descricao, operador, atualizado }
   let fontes = { radar: null, metro: null, cptm: null, energia: null, alagamentos: null, avioes: null, noticias: null };
   let posRadar = 0, tocando = true, esperaRadar = 0, quadroNaTela = -1; // posRadar tem fração: anda entre os quadros
@@ -288,15 +289,24 @@ window.MapaSP = (() => {
     const rotulos = primeiraCamadaDeRotulo();
     const muted = css('--text-muted'), texto = css('--text-main'), fundo = css('--bg-card'), accent = css('--accent');
 
-    // distritos
+    // Zonas e distritos se revezam para não somar informação: de longe, o nome e o limite das
+    // zonas, com os distritos quase apagados; de perto, os distritos.
     map.addSource('distritos', { type: 'geojson', data: geo.distritos, promoteId: 'nome' });
     map.addSource('distritos-rotulos', { type: 'geojson', data: geo.rotulos });
     const vis = camadas.distritos ? 'visible' : 'none';
     map.addLayer({ id: 'distritos-fill', type: 'fill', source: 'distritos', layout: { visibility: vis },
       paint: { 'fill-color': accent, 'fill-opacity': ['case', ['boolean', ['feature-state', 'hover'], false], 0.10, 0] } }, rotulos);
     map.addLayer({ id: 'distritos-linha', type: 'line', source: 'distritos', layout: { visibility: vis, 'line-join': 'round' },
-      paint: { 'line-color': muted, 'line-opacity': escuro() ? 0.35 : 0.45, 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 0.5, 13, 1.2], 'line-dasharray': [3, 2] } }, rotulos);
-    map.addLayer({ id: 'distritos-rotulo', type: 'symbol', source: 'distritos-rotulos', minzoom: 11.3, layout: {
+      paint: { 'line-color': muted, 'line-opacity': ['interpolate', ['linear'], ['zoom'], 10.3, 0.15, TROCA_ZONAS, escuro() ? 0.35 : 0.45], 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 0.5, 13, 1.2], 'line-dasharray': [3, 2] } }, rotulos);
+    map.addSource('zonas', { type: 'geojson', data: geo.zonas.limites });
+    map.addSource('zonas-nomes', { type: 'geojson', data: geo.zonas.nomes });
+    // faixa larga e clara com um fio no meio, numa cor só delas: em cinza, o limite se confunde com as ruas
+    const corZona = css('--sec-ameixa'), noLimite = ['==', ['get', 'tipo'], 'zona'];
+    const zona = (id, paint) => map.addLayer({ id, type: 'line', source: 'zonas', layout: { visibility: vis, 'line-join': 'round', 'line-cap': 'round' },
+      paint: { 'line-color': corZona, ...paint } }, rotulos);
+    zona('zonas-faixa', { 'line-opacity': ['case', noLimite, 0.2, 0.1], 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 3, 13, 9] });
+    zona('zonas-linha', { 'line-opacity': ['case', noLimite, 0.75, 0.4], 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 0.8, 13, 1.6] });
+    map.addLayer({ id: 'distritos-rotulo', type: 'symbol', source: 'distritos-rotulos', minzoom: TROCA_ZONAS, layout: {
         visibility: vis, 'text-field': ['upcase', ['get', 'nome']], 'text-font': ['Noto Sans Regular'],
         'text-size': ['interpolate', ['linear'], ['zoom'], 11.3, 9, 14, 11], 'text-letter-spacing': 0.12, 'text-max-width': 8 },
       paint: { 'text-color': muted, 'text-halo-color': fundo, 'text-halo-width': 1.2, 'text-opacity': 0.85 } });
@@ -323,6 +333,14 @@ window.MapaSP = (() => {
       paint: { 'line-color': escuro() ? 'rgba(255,255,255,0.85)' : 'rgba(255,255,255,0.95)', 'line-width': largura(1.4, 3), 'line-dasharray': TRACOS[0] } });
     fluxo('linhas-fluxo');
     fluxo('linhas-fluxo-lento');
+
+    // Nome das zonas: por cima das linhas, senão o do Centro some, e por baixo de estações, avisos e
+    // notícias. De muito longe não cabe: fica só o limite.
+    map.addLayer({ id: 'zonas-nome', type: 'symbol', source: 'zonas-nomes', minzoom: 9.6, maxzoom: TROCA_ZONAS, layout: {
+        visibility: vis, 'text-field': ['upcase', ['get', 'nome']], 'text-font': ['Noto Sans Bold'], 'text-allow-overlap': true,
+        'text-size': ['interpolate', ['linear'], ['zoom'], 9.6, 10, 11, 14], 'text-letter-spacing': 0.16, 'text-max-width': 12 },
+      paint: { 'text-color': corZona, 'text-halo-color': fundo, 'text-halo-width': 1.8,
+        'text-opacity': ['interpolate', ['linear'], ['zoom'], TROCA_ZONAS - 0.3, 1, TROCA_ZONAS, 0] } });
 
     // selo "!" no meio das linhas com problema (por cima das estações)
     map.addSource('linhas-avisos', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
@@ -440,6 +458,8 @@ window.MapaSP = (() => {
   let opacidades = {};            // valores originais, para multiplicar sempre a partir deles
   function acalmar() {
     if (!map) return;
+    // as bacias também escrevem nomes grandes de longe: os das zonas saem para não disputar
+    if (map.getLayer('zonas-nome')) map.setFilter('zonas-nome', AtlasSP.tema === 'bacias' ? ['==', ['get', 'nome'], ''] : null);
     ACALMAVEIS.forEach(([id, prop]) => {
       if (!map.getLayer(id)) return;
       const v = (opacidades[id + prop] ??= map.getPaintProperty(id, prop) ?? 1);
@@ -582,7 +602,7 @@ window.MapaSP = (() => {
       avioes: () => ['avioes', 'avioes-rastro', 'helis-rastro'],
       noticias: () => ['noticias', 'noticias-pulso', 'noticias-num'],
       linhas: () => ['linhas-brilho', 'linhas-alerta', 'linhas-traco', 'linhas-fluxo', 'linhas-fluxo-lento', 'estacoes', 'estacoes-rotulo', 'linhas-aviso', 'linhas-aviso-pulso', 'linhas-aviso-num'],
-      distritos: () => ['distritos-fill', 'distritos-linha', 'distritos-rotulo'],
+      distritos: () => ['distritos-fill', 'distritos-linha', 'distritos-rotulo', 'zonas-faixa', 'zonas-linha', 'zonas-nome'],
     };
     Object.entries(grupos).forEach(([k, ids]) => ids().forEach(id => {
       if (map?.getLayer(id)) map.setLayoutProperty(id, 'visibility', camadas[k] ? 'visible' : 'none');
@@ -673,7 +693,7 @@ window.MapaSP = (() => {
     const [lon, lat] = JSON.parse(f.properties.centro);
     const ene = energia.regioes.find(r => r.distrito === nome), alag = alagamentos.filter(a => a.distrito === nome && a.ativo);
     const chuva = f.dbz >= chuvaSP.CHOVE ? chuvaSP.faixaDe(f.dbz)[1] : 'sem chuva';
-    const topo = `<div class="pop-sub">Distrito</div><div class="pop-titulo">${esc(nome)}</div>`;
+    const topo = `<div class="pop-sub">Distrito · ${geo.zonas.distritos[nome]}</div><div class="pop-titulo">${esc(nome)}</div>`;
     const cidade = `<dl class="pop-tempo">
         <dt>Radar</dt><dd>${chuvaSP.quadros.length ? chuva : '—'}</dd>
         <dt>Sem luz</dt><dd>${fontes.energia ? (ene ? `${ene.n.toLocaleString('pt-BR')} cliente${ene.n > 1 ? 's' : ''}` : 'nenhum registro') : '—'}</dd>
@@ -1280,8 +1300,8 @@ window.MapaSP = (() => {
 
   // ---------------------------------------------------------- ciclo de vida
   async function carregarGeo() {
-    const [linhas, estacoes, distritos, lug, enel, cge] = await Promise.all(
-      ['linhas.geojson', 'estacoes.geojson', 'distritos.geojson', 'lugares.json', 'enel-regioes.json', 'alagamentos.json'].map(n => fetch(`dados/${n}`).then(r => r.json())));
+    const [linhas, estacoes, distritos, lug, enel, cge, zonas] = await Promise.all(
+      ['linhas.geojson', 'estacoes.geojson', 'distritos.geojson', 'lugares.json', 'enel-regioes.json', 'alagamentos.json', 'zonas.json'].map(n => fetch(`dados/${n}`).then(r => r.json())));
     prepararLugares(lug);
     regioesEnel = enel;
     pontosCGE = cge;
@@ -1289,7 +1309,7 @@ window.MapaSP = (() => {
       type: 'Feature', properties: { nome: f.properties.nome }, geometry: { type: 'Point', coordinates: f.properties.centro } })) };
     // queryRenderedFeatures devolve arrays das propriedades como texto; guardamos já como texto
     distritos.features.forEach(f => { f.properties.centro = JSON.stringify(f.properties.centro); });
-    geo = { linhas, estacoes, distritos, rotulos };
+    geo = { linhas, estacoes, distritos, rotulos, zonas };
   }
 
   let iniciado = false;
