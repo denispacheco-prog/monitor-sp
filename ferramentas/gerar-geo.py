@@ -2,6 +2,7 @@
 
     python ferramentas/gerar-geo.py          (tudo)
     python ferramentas/gerar-geo.py --vias   (só as ruas e avenidas do lugares.json)
+    python ferramentas/gerar-geo.py --linha 6   (só uma linha; as outras ficam como estão)
 
 Saída em dados/: linhas.geojson (metrô, monotrilho e trens), estacoes.geojson,
 distritos.geojson (os 96 distritos do município) e lugares.json (o dicionário
@@ -31,6 +32,7 @@ LINHAS = {
     "3":  {"nome": "Vermelha",  "cor": "#ed2e38", "rel": [419274]},
     "4":  {"nome": "Amarela",   "cor": "#fcc540", "rel": [419281]},
     "5":  {"nome": "Lilás",     "cor": "#76509b", "rel": [419266]},
+    "6":  {"nome": "Laranja",   "cor": "#f96815", "rel": [21066133]},  # só o trecho aberto; repetir quando abrir estação
     "7":  {"nome": "Rubi",      "cor": "#a8034f", "rel": [2557150]},
     "8":  {"nome": "Diamante",  "cor": "#97a098", "rel": [419297, 2108731]},
     "9":  {"nome": "Esmeralda", "cor": "#01a9a7", "rel": [2183694]},
@@ -133,12 +135,18 @@ def area_centroide(anel):
     return abs(a / 2), [cx / (3 * a), cy / (3 * a)]
 
 
-def gerar_linhas(local=None):
-    ids = ",".join(str(r) for l in LINHAS.values() for r in l["rel"])
+# Estações vizinhas com o mesmo nome, mas ainda sem ligação: ficam em pontos separados.
+# A Água Branca da Linha 6 só terá transferência para a Linha 7 no fim de 2027.
+SEM_LIGACAO = {("6", "água branca")}
+
+
+def gerar_linhas(local=None, so=None):
+    alvo = {so: LINHAS[so]} if so else LINHAS
+    ids = ",".join(str(r) for l in alvo.values() for r in l["rel"])
     dados = overpass(f"[out:json][timeout:180];relation(id:{ids});out geom;", local)
     por_rel = {e["id"]: e for e in dados["elements"]}
     linhas, estacoes = [], {}
-    for num, info in LINHAS.items():
+    for num, info in alvo.items():
         trechos = []
         for rid in info["rel"]:
             rel = por_rel[rid]
@@ -155,7 +163,7 @@ def gerar_linhas(local=None):
     nos = overpass(f"[out:json][timeout:180];relation(id:{ids});node(r:\"stop\");out;"
                    f"relation(id:{ids});node(r:\"stop_entry_only\");out;relation(id:{ids});node(r:\"stop_exit_only\");out;")
     nos_por_id = {e["id"]: e for e in nos["elements"]}
-    for num, info in LINHAS.items():
+    for num, info in alvo.items():
         for rid in info["rel"]:
             for m in por_rel[rid]["members"]:
                 if m["type"] != "node" or not m.get("role", "").startswith("stop"):
@@ -170,6 +178,8 @@ def gerar_linhas(local=None):
                 if not nome:
                     continue
                 chave = re.sub(r"\s*[-–]\s*", "-", nome.lower())
+                if (num, chave) in SEM_LIGACAO:
+                    chave += " " + num
                 est = estacoes.setdefault(chave, {"nome": nome, "linhas": [], "pts": []})
                 if num not in est["linhas"]:
                     est["linhas"].append(num)
@@ -185,8 +195,24 @@ def gerar_linhas(local=None):
                            "cor": LINHAS[ordem[0]]["cor"], "baldeacao": len(ordem) > 1},
             "geometry": {"type": "Point", "coordinates": [round(x, 5), round(y, 5)]},
         })
+    if so:
+        linhas, feats = juntar_linha(so, linhas, feats)
     salvar("linhas.geojson", linhas)
     salvar("estacoes.geojson", feats)
+
+
+def juntar_linha(num, linhas, feats):
+    """Põe a linha recém-baixada no lugar da antiga, sem mexer nas outras."""
+    ler = lambda nome: json.load(open(os.path.join(SAIDA, nome), encoding="utf8"))["features"]
+    linhas += [f for f in ler("linhas.geojson") if f["properties"]["linha"] != num]
+    linhas.sort(key=lambda f: int(f["properties"]["linha"]))
+    outras = [f for f in ler("estacoes.geojson") if f["properties"]["linhas"] != num]
+    nomes = {f["properties"]["nome"].lower() for f in outras}
+    for f in feats:
+        nome = f["properties"]["nome"].lower()
+        if nome in nomes and (num, nome) not in SEM_LIGACAO:
+            sys.exit(f"{nome} já existe em outra linha: rode sem --linha para juntar as duas.")
+    return linhas, outras + feats
 
 
 def gerar_distritos(local=None):
@@ -228,6 +254,7 @@ AMBIGUOS = {
     "Jardim América", "Jardim Europa", "Vila Maria", "Cidade Jardim", "Campos Elísios",
     "São Paulo", "Iguatemi", "Brasil",
     "Tatuapé - Mooca", "Água Branca", "Barra Funda - Palmeiras",
+    "João Paulo I", "Santa Marina", "SESC Pompeia", "SESC-Pompeia",
 }
 # Apelidos que a imprensa usa -> nome no dicionário
 APELIDOS = {
@@ -390,6 +417,8 @@ def salvar(nome, feats):
 if __name__ == "__main__":
     if "--vias" in sys.argv:
         sys.exit(gerar_vias())
+    if "--linha" in sys.argv:
+        sys.exit(gerar_linhas(so=sys.argv[sys.argv.index("--linha") + 1]))
     # Opcional: JSONs do Overpass já baixados (linhas, distritos, lugares), para não consultar de novo
     arg = lambda i: sys.argv[i] if len(sys.argv) > i else None
     gerar_linhas(arg(1))

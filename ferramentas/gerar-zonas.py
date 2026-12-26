@@ -6,6 +6,8 @@ Uso: python ferramentas/gerar-zonas.py   (não consulta a internet; rode depois 
 A divisão segue as regiões da Prefeitura, que agrupam as subprefeituras (Norte 1 e 2, Leste 1
 e 2 e Sul 1 e 2 viram uma só). Por isso Vila Mariana e Ipiranga são Sul, Mooca é Leste e
 Pinheiros é Oeste. Não é a mesma coisa que as cores dos ônibus ou das placas de rua.
+Os 96 distritos foram conferidos em 26/12/2026 com a tabela "Regiões, Subprefeituras e Distritos
+Municipais" (2023), da Prefeitura (SMUL/Geoinfo).
 
 Cada distrito foi simplificado sozinho, então as bordas vizinhas não têm os mesmos pontos.
 Para achar o limite entre zonas, olhamos o que existe dos dois lados de cada trecho.

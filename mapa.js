@@ -149,7 +149,19 @@ window.MapaSP = (() => {
     renderizarFontes();
   }
 
-  const statusDe = num => status[num] || { nivel: 'sem', texto: ST.sem.rotulo, descricao: '', operador: '', atualizado: '' };
+  // Linha 6: aberta em operação assistida e ainda fora do widget do Metrô. Mostramos o horário
+  // divulgado pela Linha Uni; se o widget passar a trazer a linha, o status ao vivo vale mais.
+  const LINHA6 = { volta: '2027-01-04', de: 10, ate: 15 };
+  function programacaoLinha6(agora = new Date()) {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23', weekday: 'short' })
+      .formatToParts(agora).map(x => [x.type, x.value]));
+    const pausa = `${p.year}-${p.month}-${p.day}` < LINHA6.volta;
+    const aberta = !pausa && !/Sat|Sun/.test(p.weekday) && +p.hour >= LINHA6.de && +p.hour < LINHA6.ate;
+    const horario = 'seg. a sex., 10h às 15h, grátis';
+    return { nivel: aberta ? 'sem' : 'encerrada', programada: true, operador: 'Linha Uni', atualizado: '',
+      texto: pausa ? 'Fechada até 3/1' : 'Operação assistida', descricao: pausa ? `obras e testes; volta em 4/1 (${horario})` : horario };
+  }
+  const statusDe = num => status[num] || (num === '6' ? programacaoLinha6() : null) || { nivel: 'sem', texto: ST.sem.rotulo, descricao: '', operador: '', atualizado: '' };
 
   // ---------------------------------------------------------- painel de linhas
   function renderizarPainelLinhas() {
@@ -643,7 +655,7 @@ window.MapaSP = (() => {
       <div class="pop-titulo">${chip(num, f.properties.cor)} ${esc(f.properties.nome)}</div>
       <div class="pop-corpo"><span class="st-${s.nivel}">${ST[s.nivel].icone}</span> <strong>${esc(s.texto)}</strong>${s.descricao ? `<br>${esc(s.descricao)}` : ''}</div>
       ${s.atualizado ? `<div class="pop-atual">Atualizado ${esc(s.atualizado)}</div>` : ''}
-      ${s.nivel === 'sem' ? '<div class="pop-atual">Esta operadora não publica status aberto. <a href="https://www.diretodostrens.com.br/" target="_blank" rel="noopener">Direto dos Trens ↗</a></div>' : ''}
+      ${s.programada ? '<div class="pop-atual">Horário divulgado pela Linha Uni, não é status ao vivo. Pode não abrir em feriados.</div>' : s.nivel === 'sem' ? '<div class="pop-atual">Esta operadora não publica status aberto. <a href="https://www.diretodostrens.com.br/" target="_blank" rel="noopener">Direto dos Trens ↗</a></div>' : ''}
       ${(noticiasPorLinha.get(num) || []).length ? `<div class="pop-sub" style="margin-top:10px">Na imprensa</div>${htmlListaNoticias(noticiasPorLinha.get(num).slice(0, 3))}` : ''}`;
   }
 
@@ -1189,7 +1201,7 @@ window.MapaSP = (() => {
     rxLugares = new RegExp(`(?<![\\p{L}\\p{N}])(?<!(?:Avenida|Av\\.|Rua|R\\.|Rodovia|Estrada|Marginal|marginal|Rio|rio|Córrego|Shopping|shopping|Viaduto|Ponte|Túnel|Colégio|Hospital) )(${nomes})(?![\\p{L}\\p{N}])`, 'gu');
   }
   const ESPECIFICIDADE = { ponto: 0, via: 1, estacao: 2, bairro: 3, distrito: 4, 'via-longa': 5 };
-  const RX_LINHA = /Linha\s+(\d{1,2})\s*[-–]\s*(Azul|Verde|Vermelha|Amarela|Lilás|Rubi|Diamante|Esmeralda|Turquesa|Coral|Safira|Jade|Prata|Ouro)/gi;
+  const RX_LINHA = /Linha\s+(\d{1,2})\s*[-–]\s*(Azul|Verde|Vermelha|Amarela|Lilás|Laranja|Rubi|Diamante|Esmeralda|Turquesa|Coral|Safira|Jade|Prata|Ouro)/gi;
   // fontes de fora de SP (Diário do Transporte cobre o país) só entram se citarem SP
   const RX_CONTEXTO_SP = /São Paulo|SPTrans|Metrô|CPTM|capital paulista|paulistan/i;
 
