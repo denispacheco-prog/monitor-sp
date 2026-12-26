@@ -16,6 +16,10 @@ window.MapaSP = (() => {
   const CENTRO = [-46.6333, -23.5505];
   const URL_METRO = 'https://www.metro.sp.gov.br/wp-content/themes/metrosp/direto-metro.php';
   const URL_CPTM  = 'https://api.cptm.sp.gov.br/AppCPTM/v1/Linhas/ObterStatus';
+  // O site da Trivia Trens reúne a situação publicada por todas as operadoras. Daqui só usamos as
+  // linhas concedidas: Metrô e CPTM continuam vindo da fonte própria.
+  const URL_TRIVIA = 'https://www.triviatrens.com.br/helper/';
+  const CONCEDIDAS = { 6: 'Linha Uni', 7: 'TIC Trens', 8: 'ViaMobilidade', 9: 'ViaMobilidade', 11: 'Trivia Trens', 12: 'Trivia Trens', 13: 'Trivia Trens' };
   const URL_ENEL = 'https://www.enel.com.br/pt-saopaulo/Informativos/mapa-falta-de-luz.html';
   const URL_CGE = 'https://www.cgesp.org/v3/alagamentos.jsp';
   const ENERGIA_MIN = 20;         // clientes sem luz para a região aparecer no mapa
@@ -52,7 +56,7 @@ window.MapaSP = (() => {
   let map = null;
   let geo = null;                 // { linhas, estacoes, distritos, rotulos, zonas }
   let status = {};                // linha -> { nivel, texto, descricao, operador, atualizado }
-  let fontes = { radar: null, metro: null, cptm: null, energia: null, alagamentos: null, avioes: null, noticias: null };
+  let fontes = { radar: null, metro: null, cptm: null, concessoes: null, energia: null, alagamentos: null, avioes: null, noticias: null };
   let posRadar = 0, tocando = true, esperaRadar = 0, quadroNaTela = -1; // posRadar tem fração: anda entre os quadros
   let hoverDistrito = null, linhaFocada = null, popup = null, rafAnim = null;
   let avioes = new Map();         // hex -> aeronave (com rastro e hora da posição)
@@ -139,18 +143,41 @@ window.MapaSP = (() => {
     fontes.cptm = new Date();
   }
 
-  async function atualizarStatus() {
-    const r = await Promise.allSettled([carregarStatusMetro(), carregarStatusCPTM()]);
-    if (r[0].status === 'rejected') fontes.metro = fontes.metro || false;
-    if (r[1].status === 'rejected') fontes.cptm = fontes.cptm || false;
-    renderizarPainelLinhas();
-    renderizarAtencao();
-    aplicarStatusNoMapa();
-    renderizarFontes();
+  async function carregarStatusConcessoes() {
+    // duas consultas: as linhas da própria Trivia (11 a 13) e as das outras operadoras
+    const r = await Promise.allSettled(['owner-line-statuses', 'line-statuses'].map(async u => JSON.parse(await viaProxy(`${URL_TRIVIA}${u}?t=${janela5min()}`))));
+    const vistas = new Set();
+    for (const { value } of r) for (const g of [value?.data ?? []].flat()) for (const l of g.listItem || []) {
+      if (!CONCEDIDAS[l.code] || !l.status) continue;
+      const d = new Date(g.dateUpdate), descricao = (l.description || '').trim();
+      vistas.add(l.code);
+      status[l.code] = {
+        nivel: classificar(l.status),
+        texto: l.status.replace(/([a-zà-ú])([A-Z])/g, '$1 $2'), // vem "MaioresIntervalos"
+        descricao: descricao.toLowerCase() === l.status.toLowerCase() ? '' : descricao,
+        operador: CONCEDIDAS[l.code], lido: Date.now(),
+        atualizado: isNaN(d) ? '' : `${d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} ${hhmm(d)}`,
+      };
+    }
+    // sem resposta há mais de 30 min, a linha volta para "sem dados" em vez de mostrar coisa velha
+    for (const n in CONCEDIDAS) if (!vistas.has(n) && Date.now() - (status[n]?.lido || 0) > 1800000) delete status[n];
+    if (!vistas.size) throw new Error('sem status das concessionárias');
+    fontes.concessoes = new Date();
   }
 
-  // Linha 6: aberta em operação assistida e ainda fora do widget do Metrô. Mostramos o horário
-  // divulgado pela Linha Uni; se o widget passar a trazer a linha, o status ao vivo vale mais.
+  // cada fonte aparece assim que chega: uma lenta não segura as outras
+  async function atualizarStatus() {
+    await Promise.all([['metro', carregarStatusMetro], ['cptm', carregarStatusCPTM], ['concessoes', carregarStatusConcessoes]].map(async ([fonte, carregar]) => {
+      try { await carregar(); } catch (e) { fontes[fonte] = fontes[fonte] || false; }
+      renderizarPainelLinhas();
+      renderizarAtencao();
+      aplicarStatusNoMapa();
+      renderizarFontes();
+    }));
+  }
+
+  // Linha 6: em operação assistida, fica fechada a maior parte do tempo. Quando o status diz só
+  // "encerrada", ou não vem, mostramos o horário divulgado pela Linha Uni.
   const LINHA6 = { volta: '2027-01-04', de: 10, ate: 15 };
   function programacaoLinha6(agora = new Date()) {
     const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23', weekday: 'short' })
@@ -161,7 +188,12 @@ window.MapaSP = (() => {
     return { nivel: aberta ? 'sem' : 'encerrada', programada: true, operador: 'Linha Uni', atualizado: '',
       texto: pausa ? 'Fechada até 3/1' : 'Operação assistida', descricao: pausa ? `obras e testes; volta em 4/1 (${horario})` : horario };
   }
-  const statusDe = num => status[num] || (num === '6' ? programacaoLinha6() : null) || { nivel: 'sem', texto: ST.sem.rotulo, descricao: '', operador: '', atualizado: '' };
+  function statusLinha6() {
+    const s = status[6];
+    if (s && s.nivel !== 'encerrada') return s;
+    return { ...programacaoLinha6(), ...(s ? { nivel: 'encerrada', atualizado: s.atualizado } : {}) };
+  }
+  const statusDe = num => (num === '6' ? statusLinha6() : status[num]) || { nivel: 'sem', texto: ST.sem.rotulo, descricao: '', operador: '', atualizado: '' };
 
   // ---------------------------------------------------------- painel de linhas
   function renderizarPainelLinhas() {
@@ -655,7 +687,7 @@ window.MapaSP = (() => {
       <div class="pop-titulo">${chip(num, f.properties.cor)} ${esc(f.properties.nome)}</div>
       <div class="pop-corpo"><span class="st-${s.nivel}">${ST[s.nivel].icone}</span> <strong>${esc(s.texto)}</strong>${s.descricao ? `<br>${esc(s.descricao)}` : ''}</div>
       ${s.atualizado ? `<div class="pop-atual">Atualizado ${esc(s.atualizado)}</div>` : ''}
-      ${s.programada ? '<div class="pop-atual">Horário divulgado pela Linha Uni, não é status ao vivo. Pode não abrir em feriados.</div>' : s.nivel === 'sem' ? '<div class="pop-atual">Esta operadora não publica status aberto. <a href="https://www.diretodostrens.com.br/" target="_blank" rel="noopener">Direto dos Trens ↗</a></div>' : ''}
+      ${s.programada ? '<div class="pop-atual">Horário divulgado pela Linha Uni. Pode não abrir em feriados.</div>' : s.nivel === 'sem' && [fontes.metro, fontes.cptm, fontes.concessoes].includes(null) ? '<div class="pop-atual">Lendo o status…</div>' : s.nivel === 'sem' ? '<div class="pop-atual">Não foi possível ler o status agora. <a href="https://www.diretodostrens.com.br/" target="_blank" rel="noopener">Direto dos Trens ↗</a></div>' : ''}
       ${(noticiasPorLinha.get(num) || []).length ? `<div class="pop-sub" style="margin-top:10px">Na imprensa</div>${htmlListaNoticias(noticiasPorLinha.get(num).slice(0, 3))}` : ''}`;
   }
 
@@ -854,7 +886,7 @@ window.MapaSP = (() => {
     const nHeli = [...avioes.values()].filter(a => a.heli).length;
     const nAvioes = avioes.size ? ` ${avioes.size}${nHeli ? ` (${nHeli} HELI)` : ''}` : '';
     const nNot = [...noticiasPorLugar.values()].reduce((s, l) => s + l.length, 0);
-    $('mapa-fontes').innerHTML = item('RADAR', fontes.radar) + item('METRÔ', fontes.metro) + item('CPTM', fontes.cptm)
+    $('mapa-fontes').innerHTML = item('RADAR', fontes.radar) + item('METRÔ', fontes.metro) + item('CPTM', fontes.cptm) + item('CONCESSÕES', fontes.concessoes)
       + (camadas.energia ? item('ENEL', fontes.energia) : '')
       + (camadas.alagamentos ? item(`CGE ${alagamentos.filter(a => a.ativo).length}`, fontes.alagamentos) : '')
       + (camadas.onibus && OnibusSP.temPontos ? item(`ÔNIBUS ${OnibusSP.total}`, OnibusSP.fonte) : '')
@@ -862,7 +894,7 @@ window.MapaSP = (() => {
       + (camadas.avioes ? item('AVIÕES' + nAvioes, fontes.avioes) : '')
       + (camadas.noticias ? item(`NOTÍCIAS ${nNot}`, fontes.noticias) : '');
     if (!celular.matches) VivoSP.atualizar(camadas, {
-      radar: [['radar', fontes.radar]], linhas: [['Metrô', fontes.metro], ['CPTM', fontes.cptm]],
+      radar: [['radar', fontes.radar]], linhas: [['Metrô', fontes.metro], ['CPTM', fontes.cptm], ['concessões', fontes.concessoes]],
       onibus: OnibusSP.temPontos ? [['ônibus', OnibusSP.fonte]] : [['ônibus', null, 'sem pontos salvos']],
       transito: [['trânsito', TransitoSP.fonte]], energia: [['Enel', fontes.energia]],
       alagamentos: [['CGE', fontes.alagamentos, fontes.alagamentos ? alagamentos.filter(a => a.ativo).length : null]],
