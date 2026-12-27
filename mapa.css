@@ -283,14 +283,18 @@ body.dark-theme .maplibregl-ctrl-group button.maplibregl-ctrl-geolocate-backgrou
   .mapa-aba .r-ok, .mapa-aba .r-sem { display: none; }
   .mapa-aba .mapa-resumo { gap: 3px; background: var(--bg-body); }
 
-  /* linhas em duas colunas; as com problema sobem e ocupam a largura toda */
-  #mapa-linhas-lista { display: grid; grid-template-columns: 1fr 1fr; gap: 0 6px; }
-  #mapa-linhas-lista .alerta { grid-column: 1 / -1; order: -1; }
-  #mapa-linhas-lista .alerta .linha-sit { white-space: normal; }
-  #mapa-linhas-lista > .estado { grid-column: 1 / -1; }
+  /* aviso longo: duas linhas no máximo; o texto inteiro abre logo abaixo, ao tocar */
+  #mapa-linhas-lista .alerta .linha-sit { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; line-height: 1.35; }
+  .linhas-compactas .linha-nome { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .linhas-compactas { grid-auto-flow: dense; }
+  .linha-detalhe { grid-column: 1 / -1; padding: 0 12px 10px 40px; }
+  .linha-detalhe .pop-corpo { margin-top: 0; font-size: 12.5px; }
+  #mapa-linhas-lista .alerta.focada .linha-sit { display: none; }
+  #aba-linhas .mapa-linhas-nota { display: none; }
   .linha-item { min-height: 42px; }
   .linha-nome { font-size: 13.5px; }
   .linha-sit { font-size: 11.5px; }
+  .atencao-grupo { font-size: 11.5px; }
   .mapa-linhas-nota { font-size: 11px; padding: 6px 12px 8px; }
 
   .mapa-direita { display: contents; }

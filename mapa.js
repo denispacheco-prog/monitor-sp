@@ -211,17 +211,16 @@ window.MapaSP = (() => {
         ${chip(linha, cor)}
         <span class="linha-txt"><span class="linha-nome">${esc(nome)}</span><span class="linha-sit">${esc(s.texto)}${s.descricao ? ' · ' + esc(s.descricao) : ''}</span></span>
         <span class="linha-dir">${(noticiasPorLinha.get(linha) || []).length ? `<span class="linha-news" title="${noticiasPorLinha.get(linha).length} notícia(s) recente(s) — clique para ver">${noticiasPorLinha.get(linha).length}</span>` : ''}<span class="st-icone st-${s.nivel}" aria-label="${ST[s.nivel].rotulo}">${ST[s.nivel].icone}</span></span>
-      </button>`;
+      </button>${celular.matches && linhaFocada === linha ? `<div class="linha-detalhe">${htmlDetalheLinha(linha)}</div>` : ''}`;
       return { nivel: s.nivel, html };
     });
-    // no computador, as linhas com problema vêm primeiro e as outras ficam compactas, em duas colunas
+    // as linhas com problema vêm primeiro e as outras ficam compactas, em duas colunas
     const juntar = nivel => itens.filter(i => i.nivel === nivel).map(i => i.html).join('');
     const grupo = (rotulo, nivel) => {
       const html = juntar(nivel);
       return html && `<div class="atencao-grupo">${rotulo}</div><div class="linhas-compactas">${html}</div>`;
     };
-    $('mapa-linhas-lista').innerHTML = celular.matches ? itens.map(i => i.html).join('')
-      : juntar('grave') + juntar('atencao') + grupo('Operação normal', 'normal') + grupo('Operação encerrada', 'encerrada') + grupo('Sem dados ao vivo', 'sem');
+    $('mapa-linhas-lista').innerHTML = juntar('grave') + juntar('atencao') + grupo('Operação normal', 'normal') + grupo('Operação encerrada', 'encerrada') + grupo('Sem dados ao vivo', 'sem');
     const partes = [];
     if (cont.grave) partes.push(`<span class="r-grave">✕ ${cont.grave}</span>`);
     if (cont.alerta) partes.push(`<span class="r-alerta">▲ ${cont.alerta}</span>`);
@@ -668,12 +667,21 @@ window.MapaSP = (() => {
     const f = geo.linhas.features.find(x => x.properties.linha === num);
     if (!f) return;
     if (linhaFocada && map.getSource('linhas')) map.setFeatureState({ source: 'linhas', id: linhaFocada }, { foco: false });
+    // no celular o balão não cabe no mapa: a linha se abre na própria lista, e um novo toque fecha
+    if (celular.matches) {
+      popup?.remove();
+      if (linhaFocada === num && abaAtiva === 'linhas') { linhaFocada = null; return renderizarPainelLinhas(); }
+      abrirAba('linhas');
+      map.resize();
+      abrirPopup = false;
+    }
     linhaFocada = num;
     map.setFeatureState({ source: 'linhas', id: num }, { foco: true });
     const b = new maplibregl.LngLatBounds();
     f.geometry.coordinates.flat().forEach(c => b.extend(c));
     map.fitBounds(b, { padding: celular.matches ? 30 : { top: 60, bottom: 90, left: 330, right: 40 }, maxZoom: 13.5, duration: 900 });
     renderizarPainelLinhas();
+    if (celular.matches) $('mapa-linhas-lista').querySelector('.linha-detalhe')?.scrollIntoView({ block: 'nearest' });
     if (abrirPopup) {
       const meio = f.geometry.coordinates[Math.floor(f.geometry.coordinates.length / 2)];
       abrirPopupLinha(num, meio[Math.floor(meio.length / 2)]);
@@ -682,10 +690,13 @@ window.MapaSP = (() => {
 
   function htmlStatusLinha(num) {
     const f = geo.linhas.features.find(x => x.properties.linha === num);
-    const s = statusDe(num);
-    return `<div class="pop-sub">${esc(s.operador || 'Linha')}</div>
+    return `<div class="pop-sub">${esc(statusDe(num).operador || 'Linha')}</div>
       <div class="pop-titulo">${chip(num, f.properties.cor)} ${esc(f.properties.nome)}</div>
-      <div class="pop-corpo"><span class="st-${s.nivel}">${ST[s.nivel].icone}</span> <strong>${esc(s.texto)}</strong>${s.descricao ? `<br>${esc(s.descricao)}` : ''}</div>
+      ${htmlDetalheLinha(num)}`;
+  }
+  function htmlDetalheLinha(num) {
+    const s = statusDe(num);
+    return `<div class="pop-corpo"><span class="st-${s.nivel}">${ST[s.nivel].icone}</span> <strong>${esc(s.texto)}</strong>${s.descricao ? `<br>${esc(s.descricao)}` : ''}</div>
       ${s.atualizado ? `<div class="pop-atual">Atualizado ${esc(s.atualizado)}</div>` : ''}
       ${s.programada ? '<div class="pop-atual">Horário divulgado pela Linha Uni. Pode não abrir em feriados.</div>' : s.nivel === 'sem' && [fontes.metro, fontes.cptm, fontes.concessoes].includes(null) ? '<div class="pop-atual">Lendo o status…</div>' : s.nivel === 'sem' ? '<div class="pop-atual">Não foi possível ler o status agora. <a href="https://www.diretodostrens.com.br/" target="_blank" rel="noopener">Direto dos Trens ↗</a></div>' : ''}
       ${(noticiasPorLinha.get(num) || []).length ? `<div class="pop-sub" style="margin-top:10px">Na imprensa</div>${htmlListaNoticias(noticiasPorLinha.get(num).slice(0, 3))}` : ''}`;
